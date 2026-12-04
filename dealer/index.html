@@ -440,7 +440,6 @@ function renderTable(no) {
     : tp.enabled
     ? `<div class="tempoBar">
         <div class="streets">${[["first", "First decision · 20s"], ["following", "Sub decision · 30s"]].map(([x, label]) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${label}</button>`).join("")}</div>
-        <button class="tbtn go" id="acted" ${running || paused ? "" : "disabled"}>✓ Acted</button>
         ${paused
           ? `<button class="tbtn on" id="resume">▶ Resume</button>`
           : `<button class="tbtn" id="pause" ${running ? "" : "disabled"}>⏸ Pause</button>`}
@@ -453,7 +452,7 @@ function renderTable(no) {
     <div class="topbar">
       <button class="back" id="back">‹ All tables</button>
       ${dealerPickHtml()}
-      <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap the player to act — ✎ for the stack" : "tap a player to update the stack"}<br>Updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
+      <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap a player: his time runs · tap him again: it stops — ✎ for the stack" : "tap a player to update the stack"}<br>Updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
     </div>
     ${tempoBar}
     <div class="tableView"><div class="rail"></div>${felt}<div class="dealerTag">DEALER</div>${seatsHtml}</div>
@@ -465,14 +464,15 @@ function renderTable(no) {
     const openEdit = (seat) => { state.edit = { seat, value: "" }; render(); document.getElementById("chips")?.focus(); };
     document.querySelectorAll(".seat.tap").forEach((el) => (el.onclick = () => {
       const seat = Number(el.dataset.seat);
-      // Palms Clock on: a tap puts that player on the clock; otherwise the stack
-      if (tp?.enabled) tempoAction({ action: "tempo-start", eventId: at.t.id, table: no, seat, street: state.street });
+      // Palms Clock on (Leo, 4.12): a tap starts that player's time at once; a tap on the
+      // player whose time runs stops it (and takes what he used). Otherwise: the stack.
+      const live = tp?.clock && (tp.clock.state === "running" || tp.clock.state === "paused") ? Number(tp.clock.seat_no) : null;
+      if (tp?.enabled && live === seat) tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: true });
+      else if (tp?.enabled) tempoAction({ action: "tempo-start", eventId: at.t.id, table: no, seat, street: state.street });
       else openEdit(seat);
     }));
     document.querySelectorAll(".editBtn").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openEdit(Number(b.dataset.edit)); }));
     document.querySelectorAll("[data-street]").forEach((b) => (b.onclick = () => { state.street = b.dataset.street; render(); }));
-    const acted = document.getElementById("acted");
-    if (acted) acted.onclick = () => tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: true });
     const pz = document.getElementById("pause");
     if (pz) pz.onclick = () => tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — no time is taken");
     const rs = document.getElementById("resume");
