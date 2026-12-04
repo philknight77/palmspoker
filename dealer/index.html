@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<title>Palms Dealer</title>
+<link rel="icon" type="image/png" href="../floor/favicon.png" />
+<link rel="apple-touch-icon" href="../floor/logo.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="https://fonts.cdnfonts.com/css/digital-7-mono" />
+<!--
+  Palms Poker · dealer panel (Leo, 2.12) — first step: the room's tables, and a
+  tap on one shows it with the players around it (seat, name, stack, BB) and the
+  tournament's level and blinds in the middle. Read-only for now, from the same
+  public data the app shows (tournament_live, cash_tables); a sign-in comes with
+  the first dealer actions. Same look as the floor panel; the tournament colours
+  are the app's own (../floor/theme.js).
+-->
+<style>
+  :root {
+    --bg: #0e0e10; --panel: #17171a; --card: #1e1e22; --card2: #27272c; --border: rgba(255,255,255,.07);
+    --text: #f4f4f5; --sec: #a1a1aa; --muted: #6b6b75; --ink: #121215; --pink: #f5c2e7; --gold: #f2c14e;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow-x: hidden; background: var(--bg); color: var(--text);
+    font: 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; }
+  .wrap { max-width: 1500px; margin: 0 auto; padding: 16px 20px 40px; }
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .topbar img { width: 42px; height: 42px; }
+  .topbar h1 { margin: 0; font-size: 20px; font-weight: 800; }
+  .topbar h1 span { color: var(--pink); }
+  .topbar .right { margin-left: auto; color: var(--sec); font-size: 12px; text-align: right; }
+  .back { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 8px 14px; cursor: pointer; font-weight: 700; }
+
+  /* the room */
+  .room { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+  .ptable { border: 6px solid #2c2c33; border-radius: 999px; aspect-ratio: 2 / 1; background: radial-gradient(ellipse at 50% 35%, #2a2a31, #1b1b20);
+    color: var(--muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 10px; text-align: center; }
+  .ptable:hover { border-color: #3a3a43; transform: translateY(-1px); }
+  .ptable .pno { font-size: 26px; font-weight: 800; line-height: 1; }
+  .ptable .pgame { font-size: 11px; font-weight: 700; line-height: 1.15; max-width: 94%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .ptable .pseats { font-size: 12px; font-weight: 800; }
+  .ptable.on { color: #fff; border-color: #3b3b44; }
+  .ptable.on .pno, .ptable.on .pgame { text-shadow: 0 1px 2px rgba(0,0,0,.4); }
+  .ptable.cash { color: var(--ink); }
+  .ptable.cash .pno, .ptable.cash .pgame { text-shadow: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 700; }
+  .chip i { width: 12px; height: 12px; border-radius: 50%; }
+  .updated { color: var(--muted); font-size: 12px; margin-top: 14px; text-align: center; }
+
+  /* one table */
+  .tableView { position: relative; width: 100%; max-width: 1100px; margin: 10px auto 0; aspect-ratio: 1.9 / 1; }
+  .rail { position: absolute; inset: 9% 8%; border-radius: 999px; background: #3a2a1a; border: 4px solid #d8b25e; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  .felt { position: absolute; inset: calc(9% + 14px) calc(8% + 14px); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12%; color: #fff; }
+  .felt .tno { font-size: clamp(14px, 2.2vw, 22px); font-weight: 800; letter-spacing: 3px; opacity: .8; }
+  .felt .tname { font-size: clamp(16px, 2.6vw, 28px); font-weight: 800; line-height: 1.15; margin-top: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .felt .lvl { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 700; opacity: .9; }
+  .felt .blinds { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: .5px; text-shadow: 0 2px 4px rgba(0,0,0,.4); }
+  .felt .sub { margin-top: 6px; font-size: clamp(11px, 1.4vw, 14px); opacity: .85; }
+  .dealerTag { position: absolute; left: 50%; top: 9%; transform: translate(-50%, -50%); background: #fff; color: var(--ink); border-radius: 999px; padding: 4px 14px; font-weight: 900; font-size: 12px; letter-spacing: 1px; }
+  .seat { position: absolute; transform: translate(-50%, -50%); width: clamp(96px, 15%, 170px); background: rgba(20,20,26,.95); border: 1.5px solid #3a3a44; border-radius: 16px; padding: 8px 10px; text-align: center; box-shadow: 0 8px 18px rgba(0,0,0,.45); }
+  .seat.empty { opacity: .45; border-style: dashed; }
+  .seat .sno { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); background: var(--gold); color: var(--ink); border-radius: 999px; font-size: 11px; font-weight: 900; padding: 1px 8px; }
+  .seat .sname { font-size: clamp(11px, 1.3vw, 15px); font-weight: 800; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .seat .sstack { font-size: clamp(12px, 1.5vw, 17px); font-weight: 900; color: var(--gold); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .seat .sbb { font-size: 11px; color: var(--sec); font-weight: 700; }
+  .cashInfo { text-align: center; margin-top: 20px; color: var(--sec); }
+
+  .login { max-width: 380px; margin: 12vh auto 0; background: var(--card); border: 1px solid var(--border); border-radius: 26px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
+  .login img { width: 92px; height: 92px; align-self: center; }
+  .login h2 { margin: 0; font-size: 22px; }
+  .login h2 span { color: var(--pink); }
+  .login p { margin: 0; color: var(--sec); font-size: 14px; }
+  .login input, .modal input { width: 100%; font: inherit; font-size: 16px; padding: 13px 14px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; }
+  .login input:focus, .modal input:focus { outline: 2px solid var(--pink); outline-offset: -1px; }
+  .btn { border: 1px solid var(--border); background: var(--card2); color: var(--text); border-radius: 12px; padding: 12px 14px; cursor: pointer; font-weight: 800; font-size: 15px; }
+  .btn.main { background: var(--pink); border-color: var(--pink); color: var(--ink); }
+  .btn:disabled { opacity: .5; }
+  .linkBtn { background: none; border: 0; color: var(--pink); cursor: pointer; font-weight: 700; }
+  .err { color: #ff8a8a; font-size: 13px; min-height: 16px; }
+  .who { display: flex; align-items: center; gap: 10px; }
+  .seat.tap { cursor: pointer; }
+  .seat.tap:hover { border-color: var(--pink); }
+  .seat .by { font-size: 10px; color: var(--pink); font-weight: 700; }
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+  .modal { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border); border-radius: 22px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+  .modal h3 { margin: 0; font-size: 19px; }
+  .modal .now { color: var(--sec); font-size: 13px; }
+  .modal .bbHint { color: var(--gold); font-weight: 800; text-align: center; min-height: 18px; }
+  .modal input.big { font-size: 28px; font-weight: 800; text-align: center; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--text); color: var(--ink); font-weight: 700; padding: 10px 18px; border-radius: 999px; display: none; z-index: 60; }
+  .intro { position: fixed; inset: 0; z-index: 50; background: radial-gradient(ellipse at 50% 40%, #1c1c21, #0b0b0d 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; transition: opacity .45s; }
+  .intro.out { opacity: 0; }
+  .intro img { width: min(200px, 46vw); animation: introLogo .9s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes introLogo { from { opacity: 0; transform: scale(.7) rotate(-20deg); } to { opacity: 1; transform: none; } }
+  .intro .t { font-size: clamp(24px, 4.2vw, 44px); font-weight: 800; min-height: 1.3em; text-align: center; padding: 0 16px; }
+
+  /* who is dealing: one tap to change at the table (Leo, 4.12) */
+  .dealerPick { position: relative; }
+  .dealerBtn { border: 1.5px solid var(--pink); background: rgba(245,194,231,.12); color: var(--text); border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .dealerBtn small { color: var(--sec); font-weight: 700; margin-right: 4px; }
+  .dealerMenu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+  .dealerMenu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 700; font-size: 16px; padding: 12px 14px; border-radius: 10px; cursor: pointer; }
+  .dealerMenu button:hover, .dealerMenu button.on { background: var(--card2); }
+  .dealerMenu button.on::after { content: " ✓"; color: var(--pink); }
+
+  /* Palms Clock */
+  .tempoBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: center; margin: 4px 0 6px; }
+  .streets { display: flex; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
+  .streets button { border: 0; background: transparent; color: var(--sec); font: inherit; font-weight: 800; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+  .streets button.on { background: var(--text); color: var(--ink); }
+  .tbtn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 9px 16px; font: inherit; font-weight: 800; cursor: pointer; }
+  .tbtn.go { background: #39ff14; color: #041; border-color: #39ff14; }
+  .tbtn.on { background: var(--pink); color: var(--ink); border-color: var(--pink); }
+  .tempoOff { text-align: center; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+  .seat .bank { font-size: 11px; color: #9be7ff; font-weight: 800; }
+  .seat.onclock { border-color: #39ff14; box-shadow: 0 0 0 3px rgba(57,255,20,.35), 0 8px 18px rgba(0,0,0,.45); }
+  .seat .editBtn { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--sec); font-size: 13px; cursor: pointer; padding: 2px; }
+  .clockFace { display: flex; flex-direction: column; align-items: center; }
+  .clockWho { font-size: clamp(13px, 1.8vw, 18px); font-weight: 800; opacity: .9; }
+  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(60px, 13vw, 150px); line-height: 1; color: #39ff14; text-shadow: 0 0 24px currentColor; }
+  .clockNum.warn { color: #ff6600; }
+  .clockNum.bank { color: #ff073a; }
+  .clockNum.grace { color: rgba(255,255,255,.35); text-shadow: none; }
+  .clockNum.out { color: #ff073a; animation: flash .5s steps(1) infinite; }
+  @keyframes flash { 50% { opacity: .2; } }
+  .clockSub { font-size: clamp(11px, 1.4vw, 14px); font-weight: 800; letter-spacing: 2px; opacity: .85; }
+
+  @media (max-width: 1000px) { .room { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  @media (max-width: 640px) {
+    .wrap { padding: 12px 12px 30px; }
+    .room { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .ptable { border-width: 4px; aspect-ratio: 1.6 / 1; }
+    .ptable .pno { font-size: 20px; }
+    .tableView { aspect-ratio: 1 / 1.25; }
+    .rail { inset: 10% 14%; }
+    .felt { inset: calc(10% + 12px) calc(14% + 12px); padding: 0 8%; }
+    .dealerTag { top: 10%; }
+    .seat { width: 31%; padding: 6px 6px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<!-- the app's own tournament colours (src/eventTheme.ts, bundled — see web/build/themeEntry.ts) -->
+<script src="../floor/theme.js"></script>
+<script>
+const SUPABASE_URL = "https://kbpzqlkqorwstwdccsja.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImticHpxbGtxb3J3c3R3ZGNjc2phIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMzNjc1ODYsImV4cCI6MjA5ODk0MzU4Nn0.gYmjX4Uuv0RrGOePN8Gkk05uOWfos2EK0_7PDGM9bPE";
+const VENUE = "palms-royale-sofia";
+const TABLE_COUNT = 30;
+const CUR = "€";
+// the same colour per game as the app and the floor panel (src/cash.ts LIMIT_COLORS)
+const LIMIT_COLORS = ["#f2c14e", "#4cc9f0", "#f72585", "#ffd166", "#a78bfa", "#ff7b45", "#3df0ae"];
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: true } });
+// the same sign-in as the floor panel: card number + password (or an email
+// code); staff accounts' made-up addresses and the password prefix match it
+const STAFF_DOMAIN = "staff.palmspoker.invalid";
+const PW_PREFIX = "palms-floor:";
+const pw = (typed) => PW_PREFIX + typed;
+const backwards = (n) => String(n).split("").reverse().join("");
+const toEmail = (u) => (u.includes("@") ? u : `${(/^\d+$/.test(u) ? u.replace(/^0+/, "") : u).toLowerCase()}@${STAFF_DOMAIN}`);
+const nameOf = (email) => ((email || "").endsWith("@" + STAFF_DOMAIN) ? email.split("@")[0] : email);
+
+async function api(method, body) {
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error("Not signed in");
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/dealer`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const p = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(p.error || `Request failed (${res.status})`);
+  return p;
+}
+function toast(msg) {
+  let t = document.getElementById("toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.className = "toast"; document.body.appendChild(t); }
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => (t.style.display = "none"), 3500);
+}
+const $app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n) => Math.round(n).toLocaleString("en-US");
+const bbOf = (chips, bb) => { const v = chips / bb; return v < 20 ? (Math.round(v * 10) / 10).toString() : String(Math.round(v)); };
+// "BG" -> 🇧🇬, the flag the app shows (players[].f is the ISO code the sync derives)
+const flagOf = (code) => (code && /^[A-Za-z]{2}$/.test(code) ? String.fromCodePoint(...[...code.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : "");
+const isAnte = (game) => /bomb|chinese|ofcp/i.test(game);
+const limitName = (t) => (isAnte(t.game) ? `${t.game} ${CUR}${t.bb}` : `${t.game} ${CUR}${t.sb}/${CUR}${t.bb}`);
+const limitKey = (t) => `${t.game}|${t.sb}|${t.bb}`;
+
+let state = { cash: [], tours: [], open: null, loadedAt: null,
+  session: null, allowed: false, name: "", mustChange: false, login: "password", step: "email", email: "", err: "", edit: null, fresh: false,
+  role: "dealer", tempo: null, street: "preflop", lockTable: null };
+// Who is dealing (Leo, 4.12): the tablet stays signed in at its table; at a
+// change of dealer, one tap on the dealer button and a name from the list —
+// no sign-in. Sample names for now; the real list comes later.
+const DEALERS = ["Ivan Petrov", "Maria Georgieva", "Nikolay Dimitrov", "Elena Ivanova", "Georgi Stoyanov"];
+try { state.dealer = localStorage.getItem("palms-dealer-name") || null; } catch {}
+function dealerPickHtml() {
+  return `<div class="dealerPick">
+    <button class="dealerBtn" id="dealerBtn"><small>Dealer</small>${esc(state.dealer || "choose ▾")}${state.dealer ? " ▾" : ""}</button>
+    ${state.dealerMenu ? `<div class="dealerMenu">${DEALERS.map((n) => `<button data-dealer="${esc(n)}" class="${state.dealer === n ? "on" : ""}">${esc(n)}</button>`).join("")}</div>` : ""}
+  </div>`;
+}
+function bindDealerPick() {
+  const b = document.getElementById("dealerBtn");
+  if (!b) return;
+  b.onclick = (e) => { e.stopPropagation(); state.dealerMenu = !state.dealerMenu; render(); };
+  document.querySelectorAll("[data-dealer]").forEach((x) => (x.onclick = (e) => {
+    e.stopPropagation();
+    state.dealer = x.dataset.dealer;
+    state.dealerMenu = false;
+    try { localStorage.setItem("palms-dealer-name", state.dealer); } catch {}
+    toast(`${state.dealer} is dealing`);
+    render();
+  }));
+}
+// a tap anywhere else closes the menu
+document.addEventListener("click", () => { if (state.dealerMenu) { state.dealerMenu = false; render(); } });
+
+// this tablet stays on its table (Leo, 4.12): set once, opened after every sign-in
+try { const t = Number(localStorage.getItem("palms-dealer-table")); if (t) state.lockTable = t; } catch {}
+
+// ── Palms Clock (Triton Tempo): the table's clock, kept on the server ──
+async function loadTempo() {
+  const no = state.open;
+  const at = no != null ? atTable(no) : null;
+  if (!at || at.kind !== "tour") { state.tempo = null; return; }
+  const r = await api("POST", { action: "tempo-get", eventId: at.t.id, table: no });
+  state.tempo = { ...r, eventId: at.t.id, table: no, offset: r.now - Date.now() };
+}
+function tempoPhase() {
+  const c = state.tempo?.clock;
+  if (!c || c.state !== "running" || !c.started_at) return null;
+  const el = Date.now() + (state.tempo.offset || 0) - Date.parse(c.started_at);
+  if (el < c.grace_ms) return { phase: "grace", ms: c.grace_ms - el };
+  const b = el - c.grace_ms;
+  if (b < c.base_ms) return { phase: "base", ms: c.base_ms - b };
+  const bank = c.bank_ms_at_start - (b - c.base_ms);
+  return bank > 0 ? { phase: "bank", ms: bank } : { phase: "out", ms: 0 };
+}
+const msText = (ms) => { const s = Math.ceil(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : String(s); };
+let audio = null;
+function beep(freq = 880, ms = 150, vol = 0.25) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.type = "square"; o.frequency.value = freq; g.gain.value = vol;
+    o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
+  } catch {}
+}
+let lastPhase = null;
+function paintClock() {
+  const el = document.getElementById("clockNum");
+  if (!el) return;
+  const ph = tempoPhase();
+  if (!ph) return;
+  el.className = "clockNum " + (ph.phase === "grace" ? "grace" : ph.phase === "bank" ? "bank" : ph.phase === "out" ? "out" : ph.ms <= 5000 ? "warn" : "");
+  el.textContent = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : msText(ph.ms);
+  const sub = document.getElementById("clockSub");
+  if (sub) sub.textContent = ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : (state.tempo.clock.street || "").toUpperCase();
+  if (ph.phase !== lastPhase) {
+    if (ph.phase === "bank") beep(660, 250);
+    if (ph.phase === "out") beep(440, 900, 0.3);
+    lastPhase = ph.phase;
+  }
+}
+async function tempoAction(body, okMsg) {
+  try {
+    const r = await api("POST", body);
+    if (r.clock) state.tempo = { ...state.tempo, clock: r.clock, offset: r.now - Date.now() };
+    await loadTempo();
+    if (okMsg) toast(okMsg);
+  } catch (e) { toast(e.message); }
+  render();
+}
+
+async function load() {
+  const [cash, tour] = await Promise.all([
+    sb.from("cash_tables").select("*").eq("venue_id", VENUE),
+    sb.from("tournament_live")
+      .select("id, name, status, starts_at, venue_id, levels, level_idx, level_started_at, status_at, entries, players_left, avg_stack, players")
+      .eq("venue_id", VENUE).in("status", ["running", "paused"]),
+  ]);
+  state.cash = cash.data || [];
+  state.tours = (tour.data || []).map((r) => {
+    let bar = ["#241a55", "#4a3a8a"];
+    try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
+    return { ...r, bar };
+  });
+  state.loadedAt = new Date();
+}
+
+function cashColor(t) {
+  const uniq = [];
+  for (const x of state.cash) if (!uniq.some((u) => limitKey(u) === limitKey(x))) uniq.push(x);
+  uniq.sort((a, b) => a.game.localeCompare(b.game) || a.bb - b.bb);
+  return LIMIT_COLORS[Math.max(0, uniq.findIndex((u) => limitKey(u) === limitKey(t))) % LIMIT_COLORS.length];
+}
+// what plays at a table: a tournament's players there, or a cash game
+function atTable(no) {
+  for (const t of state.tours) {
+    const players = (t.players || []).filter((p) => !p.b && Number(p.t) === no);
+    if (players.length) return { kind: "tour", t, players };
+  }
+  const c = state.cash.find((x) => x.is_running && x.table_no === no);
+  return c ? { kind: "cash", c } : null;
+}
+
+// the level running now: the clock walks on from where PokerLens last put it
+function levelNow(t) {
+  const levels = Array.isArray(t.levels) ? t.levels : [];
+  let idx = Math.max(0, Number(t.level_idx) || 0);
+  let start = Date.parse(t.level_started_at || "");
+  if (t.status === "running" && Number.isFinite(start)) {
+    while (idx < levels.length - 1 && levels[idx]?.minutes > 0 && Date.now() - start >= levels[idx].minutes * 60000) {
+      start += levels[idx].minutes * 60000; idx++;
+    }
+  }
+  const lvl = levels[idx];
+  let no = lvl && !lvl.isBreak && lvl.n ? lvl.n : levels.slice(0, idx + 1).filter((l) => !l.isBreak).length;
+  const next = levels.slice(idx + 1).find((l) => !l.isBreak);
+  const leftMs = Number.isFinite(start) && lvl ? Math.max(0, start + lvl.minutes * 60000 - Date.now()) : null;
+  return { lvl, no, next, leftMs };
+}
+const blindsText = (l) => (l ? [l.sb, l.bb, ...(l.ante ? [l.ante] : [])].map(num).join("/") : "");
+const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
+function renderRoom() {
+  const nos = Array.from({ length: TABLE_COUNT }, (_, i) => i + 1);
+  for (const t of state.tours) for (const p of t.players || []) if (!p.b && p.t > TABLE_COUNT && !nos.includes(Number(p.t))) nos.push(Number(p.t));
+  for (const c of state.cash) if (c.is_running && c.table_no > TABLE_COUNT && !nos.includes(c.table_no)) nos.push(c.table_no);
+  nos.sort((a, b) => a - b);
+  $app.innerHTML = `
+    <div class="topbar">
+      <img src="../floor/logo.png" alt="" />
+      <h1>Palms <span>Dealer</span></h1>
+      ${dealerPickHtml()}
+      <div class="right"><b style="color:var(--text)">Welcome, ${esc(state.name)}</b> · <button class="linkBtn" id="out">Sign out</button><br>Tap a table to see its players · updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
+    </div>
+    <div class="room">
+      ${nos.map((no) => {
+        const at = atTable(no);
+        if (!at) return `<button class="ptable" data-no="${no}"><span class="pno">${no}</span><span class="pgame">closed</span></button>`;
+        if (at.kind === "tour") return `<button class="ptable on" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, ${at.t.bar[1]}, ${at.t.bar[0]})">
+          <span class="pno">${no}</span><span class="pgame">${esc(at.t.name)}</span><span class="pseats">${at.players.length} players</span></button>`;
+        const c = at.c;
+        return `<button class="ptable on cash" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${cashColor(c)} 70%, white), ${cashColor(c)})">
+          <span class="pno">${no}</span><span class="pgame">${esc(limitName(c))}</span><span class="pseats">${c.seats_taken ?? 0}/${c.seats_total ?? 8}</span></button>`;
+      }).join("")}
+    </div>
+    <div class="legend">
+      ${state.tours.map((t) => `<span class="chip"><i style="background:${t.bar[1]}"></i>${esc(t.name)}</span>`).join("")}
+    </div>`;
+  document.querySelectorAll(".ptable").forEach((b) => (b.onclick = async () => { state.open = Number(b.dataset.no); state.tempo = null; render(); try { await loadTempo(); } catch {} render(); }));
+  document.getElementById("out").onclick = () => sb.auth.signOut();
+  bindDealerPick();
+}
+
+function renderTable(no) {
+  const at = atTable(no);
+  let felt = "", seatsHtml = "", below = "";
+  if (at && at.kind === "tour") {
+    const t = at.t;
+    const { lvl, no: lvlNo, next, leftMs } = levelNow(t);
+    const bb = lvl && !lvl.isBreak ? lvl.bb : next?.bb || 0;
+    felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
+      <div class="tno">TABLE ${no}</div>
+      <div class="tname">${esc(t.name)}</div>
+      <div class="lvl">${lvl?.isBreak ? "BREAK" : `LEVEL ${lvlNo}`}${t.status === "paused" ? " · PAUSED" : leftMs != null ? ` · ${mmss(leftMs)}` : ""}</div>
+      <div class="blinds">${lvl?.isBreak ? (next ? "next " + blindsText(next) : "Break") : blindsText(lvl)}</div>
+      <div class="sub">${t.players_left} / ${t.entries} players${t.avg_stack ? ` · avg ${num(t.avg_stack)}` : ""}</div>
+    </div>`;
+    const bySeat = new Map(at.players.map((p) => [Number(p.s), p]));
+    const count = Math.max(9, ...at.players.map((p) => Number(p.s) || 0));
+    // Palms Clock on this table: the felt shows the player on the clock
+    const tp = state.tempo && state.tempo.eventId === t.id && state.tempo.table === no ? state.tempo : null;
+    const onClock = tp?.enabled && tp.clock?.state === "running" ? Number(tp.clock.seat_no) : null;
+    if (onClock != null) {
+      const p = bySeat.get(onClock);
+      felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
+        <div class="clockFace"><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div>
+        <div class="clockNum" id="clockNum">·</div><div class="clockSub" id="clockSub"></div></div></div>`;
+    }
+    seatsHtml = seatRing(count, (s) => {
+      const p = bySeat.get(s);
+      if (!p) return { empty: true, html: `<div class="sno">${s}</div><div class="sname">Empty</div>` };
+      const bank = tp?.enabled && tp.banks?.[s] != null ? `<div class="bank">⏱ ${msText(tp.banks[s])}</div>` : "";
+      // as on the app's Tables: flag, name, exact stack, BB — and knock-outs in a KO event
+      return { tap: true, onclock: onClock === s, html: `${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
+        <div class="sstack">${p.x != null ? num(p.x) : "—"}</div>
+        <div class="sbb">${p.x != null && bb ? bbOf(p.x, bb) + " BB" : ""}${p.k ? ` · ${p.k} KO` : ""}</div>
+        ${p.u ? `<div class="by">✎ ${p.ub === "dealer" ? "dealer" : "player"} ${new Date(p.u).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div>` : ""}${bank}` };
+    });
+  } else if (at && at.kind === "cash") {
+    const c = at.c;
+    felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, color-mix(in srgb, ${cashColor(c)} 60%, #15706a), #15706a)">
+      <div class="tno">TABLE ${no}</div><div class="tname">${esc(limitName(c))}</div>
+      <div class="blinds">${c.seats_taken ?? 0}/${c.seats_total ?? 8}</div><div class="sub">players</div></div>`;
+    below = `<div class="cashInfo">Cash game — the players' names and seats are not tracked yet.</div>`;
+  } else {
+    felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, #2fb3a6, #15706a)"><div class="tno">TABLE ${no}</div><div class="tname">Closed</div></div>`;
+  }
+  // the Palms Clock bar: the street, acted / stop, and the floor's switch
+  const tp = at && at.kind === "tour" && state.tempo && state.tempo.table === no ? state.tempo : null;
+  const running = tp?.clock?.state === "running";
+  const tempoBar = !tp
+    ? ""
+    : tp.enabled
+    ? `<div class="tempoBar">
+        <div class="streets">${["preflop", "flop", "turn", "river"].map((x) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${x[0].toUpperCase() + x.slice(1)}</button>`).join("")}</div>
+        <button class="tbtn go" id="acted" ${running ? "" : "disabled"}>✓ Acted</button>
+        <button class="tbtn" id="stopClock" ${running ? "" : "disabled"}>⏸ Stop</button>
+        <button class="tbtn" id="newHand">New hand</button>
+        ${state.role === "floor" ? `<button class="tbtn on" id="tempoSwitch">Palms Clock ON${tp.turbo ? " · turbo" : ""}</button>` : ""}
+      </div>`
+    : state.role === "floor"
+    ? `<div class="tempoBar"><button class="tbtn" id="tempoSwitch">⏱ Turn Palms Clock on for this tournament</button></div>`
+    : `<div class="tempoOff">Palms Clock is off for this tournament</div>`;
+  $app.innerHTML = `
+    <div class="topbar">
+      <button class="back" id="back">‹ All tables</button>
+      <h1 style="margin-left:8px">Table ${no}</h1>
+      ${dealerPickHtml()}
+      <a class="back" href="../shotclock/" target="_blank" rel="noopener" style="text-decoration:none">⏱ Shot clock</a>
+      <button class="back" id="lockBtn">${state.lockTable === no ? "📌 This tablet's table" : "📌 Keep this tablet here"}</button>
+      <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap the player to act — ✎ for the stack" : "tap a player to update the stack"}<br>Updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
+    </div>
+    ${tempoBar}
+    <div class="tableView"><div class="rail"></div>${felt}<div class="dealerTag">DEALER</div>${seatsHtml}</div>
+    ${below}
+    ${state.edit ? editHtml(at) : ""}`;
+  document.getElementById("back").onclick = () => { state.open = null; state.edit = null; state.tempo = null; render(); };
+  bindDealerPick();
+  document.getElementById("lockBtn").onclick = () => {
+    state.lockTable = state.lockTable === no ? null : no;
+    try { state.lockTable ? localStorage.setItem("palms-dealer-table", String(no)) : localStorage.removeItem("palms-dealer-table"); } catch {}
+    toast(state.lockTable ? `This tablet opens Table ${no}` : "This tablet is free again");
+    render();
+  };
+  if (at && at.kind === "tour") {
+    const openEdit = (seat) => { state.edit = { seat, value: "" }; render(); document.getElementById("chips")?.focus(); };
+    document.querySelectorAll(".seat.tap").forEach((el) => (el.onclick = () => {
+      const seat = Number(el.dataset.seat);
+      // Palms Clock on: a tap puts that player on the clock; otherwise the stack
+      if (tp?.enabled) tempoAction({ action: "tempo-start", eventId: at.t.id, table: no, seat, street: state.street });
+      else openEdit(seat);
+    }));
+    document.querySelectorAll(".editBtn").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openEdit(Number(b.dataset.edit)); }));
+    document.querySelectorAll("[data-street]").forEach((b) => (b.onclick = () => { state.street = b.dataset.street; render(); }));
+    const acted = document.getElementById("acted");
+    if (acted) acted.onclick = () => tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: true });
+    const stopB = document.getElementById("stopClock");
+    if (stopB) stopB.onclick = () => tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }, "Clock stopped — no time taken");
+    const nh = document.getElementById("newHand");
+    if (nh) nh.onclick = () => { state.street = "preflop"; tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }); };
+    const sw = document.getElementById("tempoSwitch");
+    if (sw) sw.onclick = () => {
+      const on = !tp.enabled;
+      if (!on && !confirm("Turn Palms Clock off for this tournament?")) return;
+      tempoAction({ action: "tempo-enable", eventId: at.t.id, on }, on ? "Palms Clock on" : "Palms Clock off");
+    };
+    paintClock();
+  }
+  if (state.edit) bindEdit(at);
+}
+
+// ── the stack window: the dealer types the new count ──
+function editHtml(at) {
+  const p = at.players.find((x) => Number(x.s) === state.edit.seat);
+  if (!p) return "";
+  const { lvl, next } = levelNow(at.t);
+  const bb = lvl && !lvl.isBreak ? lvl.bb : next?.bb || 0;
+  const v = Number(state.edit.value) || 0;
+  return `<div class="overlay" id="ov"><div class="modal">
+    <h3>Seat ${state.edit.seat} · ${esc(p.n)}</h3>
+    <div class="now">Now ${p.x != null ? num(p.x) : "—"}${p.x != null && bb ? ` (${bbOf(p.x, bb)} BB)` : ""}</div>
+    <input id="chips" class="big" inputmode="numeric" autocomplete="off" placeholder="New stack" value="${v ? num(v) : ""}" />
+    <div class="bbHint" id="bbHint">${v && bb ? bbOf(v, bb) + " BB" : ""}</div>
+    <div class="err" id="editErr"></div>
+    <div class="row2"><button class="btn" id="cancel">Cancel</button><button class="btn main" id="save">Save</button></div>
+  </div></div>`;
+}
+function bindEdit(at) {
+  const input = document.getElementById("chips");
+  if (!input) return;
+  const { lvl, next } = levelNow(at.t);
+  const bb = lvl && !lvl.isBreak ? lvl.bb : next?.bb || 0;
+  input.oninput = () => {
+    const digits = input.value.replace(/\D/g, "").slice(0, 10);
+    state.edit.value = digits;
+    input.value = digits ? num(Number(digits)) : "";
+    document.getElementById("bbHint").textContent = digits && bb ? bbOf(Number(digits), bb) + " BB" : "";
+  };
+  input.onkeydown = (e) => e.key === "Enter" && document.getElementById("save").click();
+  document.getElementById("cancel").onclick = () => { state.edit = null; render(); };
+  document.getElementById("ov").onclick = (e) => { if (e.target.id === "ov") { state.edit = null; render(); } };
+  document.getElementById("save").onclick = async () => {
+    const chips = Number(state.edit.value);
+    if (!chips) return (document.getElementById("editErr").textContent = "Type the new stack.");
+    const btn = document.getElementById("save");
+    btn.disabled = true;
+    try {
+      const r = await api("POST", { action: "stack", eventId: at.t.id, table: state.open, seat: state.edit.seat, chips });
+      // shown at once here; everyone else sees it in the app within 15 seconds
+      const p = at.players.find((x) => Number(x.s) === state.edit.seat);
+      if (p) { p.x = chips; p.u = r.at; p.ub = "dealer"; }
+      state.hold = { eventId: at.t.id, table: state.open, seat: state.edit.seat, chips, at: r.at, until: Date.now() + 40000 };
+      state.edit = null;
+      toast("Stack saved");
+      render();
+    } catch (e) {
+      btn.disabled = false;
+      document.getElementById("editErr").textContent = e.message;
+    }
+  };
+}
+
+// ── sign-in (card number + password, or the owner's email code) ──
+function renderLogin() {
+  const code = state.login === "code";
+  $app.innerHTML = `
+    <div class="login">
+      <img src="../floor/logo.png" alt="Palms Poker" />
+      <h2>Palms <span>Dealer</span></h2>
+      ${code
+        ? (state.step === "code"
+          ? `<p>Enter the code sent to <b>${esc(state.email)}</b>.</p><input id="code" inputmode="numeric" placeholder="Code" /><button class="btn main" id="go">Sign in</button>`
+          : `<p>Sign in with the email of your account in the app.</p><input id="email" type="email" placeholder="Email" value="${esc(state.email)}" /><button class="btn main" id="go">Send code</button>`)
+        : `<p>Sign in with your card number and your password.</p>
+           <input id="user" inputmode="numeric" autocomplete="username" placeholder="Card number" />
+           <input id="pass" type="password" autocomplete="current-password" placeholder="Password" />
+           <button class="btn main" id="go">Sign in</button>`}
+      <button class="linkBtn" id="swap">${code ? "Sign in with card number and password" : "Sign in with an email code instead"}</button>
+      <div class="err">${esc(state.err)}</div>
+    </div>`;
+  const go = document.getElementById("go");
+  document.querySelectorAll(".login input").forEach((i) => i.addEventListener("keydown", (e) => e.key === "Enter" && go.click()));
+  document.querySelector(".login input")?.focus();
+  document.getElementById("swap").onclick = () => { state.login = code ? "password" : "code"; state.step = "email"; state.err = ""; render(); };
+  go.onclick = async () => {
+    go.disabled = true; state.err = "";
+    try {
+      if (!code) {
+        state.fresh = true;
+        const { error } = await sb.auth.signInWithPassword({ email: toEmail(document.getElementById("user").value.trim()), password: pw(document.getElementById("pass").value) });
+        if (error) throw new Error(/invalid/i.test(error.message) ? "Wrong card number or password." : error.message);
+        return;
+      }
+      if (state.step !== "code") {
+        state.email = document.getElementById("email").value.trim();
+        const { error } = await sb.auth.signInWithOtp({ email: state.email, options: { shouldCreateUser: false } });
+        if (error) throw error;
+        state.step = "code";
+      } else {
+        state.fresh = true;
+        const { error } = await sb.auth.verifyOtp({ email: state.email, token: document.getElementById("code").value.trim(), type: "email" });
+        if (error) throw error;
+        return;
+      }
+    } catch (e) { state.err = e.message; }
+    render();
+  };
+}
+
+function renderFirstPassword() {
+  $app.innerHTML = `
+    <div class="login">
+      <img src="../floor/logo.png" alt="" />
+      <h2>Welcome, ${esc(state.name)}</h2>
+      <p>Choose your own password. You will use it from now on with your card number.</p>
+      <input id="p1" type="password" placeholder="New password (6+ characters)" />
+      <input id="p2" type="password" placeholder="New password again" />
+      <button class="btn main" id="go">Save and continue</button>
+      <div class="err" id="fpErr"></div>
+    </div>`;
+  document.getElementById("go").onclick = async () => {
+    const a = document.getElementById("p1").value, b = document.getElementById("p2").value, err = document.getElementById("fpErr");
+    if (a.length < 6) return (err.textContent = "At least 6 characters.");
+    if (a !== b) return (err.textContent = "The two passwords are not the same.");
+    if (a === backwards(nameOf(state.session.user.email))) return (err.textContent = "Choose something other than your card number backwards.");
+    const { error } = await sb.auth.updateUser({ password: pw(a), data: { must_change: false } });
+    if (error) return (err.textContent = error.message);
+    state.mustChange = false;
+    render();
+  };
+}
+
+function playIntro(text) {
+  return new Promise((done) => {
+    const el = document.createElement("div");
+    el.className = "intro";
+    el.innerHTML = `<img src="../floor/logo.png" alt="" /><div class="t"></div>`;
+    document.body.appendChild(el);
+    const t = el.querySelector(".t");
+    let i = 0;
+    const finish = () => { el.classList.add("out"); setTimeout(() => { el.remove(); done(); }, 450); };
+    const type = () => { t.textContent = text.slice(0, ++i); if (i < text.length) setTimeout(type, 75); else setTimeout(finish, 1000); };
+    setTimeout(type, 900);
+    el.onclick = finish;
+  });
+}
+
+// the seats around the oval, seat 1 on the dealer's left, then clockwise
+function seatRing(count, seatOf) {
+  const out = [];
+  for (let s = 1; s <= count; s++) {
+    // the dealer sits at the top (−90°); the seats share the rest of the ring
+    const a = (-90 + (360 / (count + 1)) * s) * (Math.PI / 180);
+    // the seats stay on the screen: a narrower ring where they take more width
+    const x = 50 + (innerWidth <= 640 ? 34 : 42) * Math.cos(a);
+    const y = 50 + 44 * Math.sin(a);
+    const { html, empty, tap, onclock } = seatOf(s);
+    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
+  }
+  return out.join("");
+}
+
+function render() {
+  if (!state.session) return renderLogin();
+  if (!state.allowed) {
+    $app.innerHTML = `<div class="login"><img src="../floor/logo.png" alt="" /><h2>No access</h2><p>${esc(nameOf(state.session.user.email))} is not a dealer here. Ask the floor to add this account.</p><button class="btn" id="out">Sign out</button></div>`;
+    document.getElementById("out").onclick = () => sb.auth.signOut();
+    return;
+  }
+  if (state.mustChange) return renderFirstPassword();
+  if (state.open != null) renderTable(state.open);
+  else renderRoom();
+}
+
+// a saved stack stays on screen until the sync carries it (≤ 15 s)
+function applyHold() {
+  const h = state.hold;
+  if (!h || Date.now() > h.until) return;
+  const t = state.tours.find((x) => x.id === h.eventId);
+  const p = t?.players?.find((x) => !x.b && Number(x.t) === h.table && Number(x.s) === h.seat);
+  if (p) { p.x = h.chips; p.u = h.at; p.ub = "dealer"; }
+}
+
+async function start(session) {
+  state.session = session;
+  if (!session) { state.allowed = false; return render(); }
+  $app.innerHTML = `<div class="updated">Loading…</div>`;
+  try {
+    const me = await api("GET");
+    state.allowed = (me.venues || []).includes(VENUE);
+    state.name = me.name || nameOf(session.user.email);
+    state.mustChange = !!me.mustChange;
+    state.role = me.role || "dealer";
+    if (state.allowed) await load();
+    // a tablet kept on a table opens straight on it
+    if (state.allowed && state.lockTable && state.open == null) { state.open = state.lockTable; try { await loadTempo(); } catch {} }
+  } catch (e) { state.err = e.message; }
+  if (state.fresh && state.allowed) { state.fresh = false; await playIntro(`Welcome ${state.name}`); }
+  render();
+}
+sb.auth.onAuthStateChange((_e, session) => {
+  if ((session?.user?.id || null) !== (state.session?.user?.id || null)) start(session);
+  else state.session = session;
+});
+sb.auth.getSession().then(({ data }) => start(data.session));
+
+// fresh data every 10 s (not while a stack is being typed); the level clock ticks every second
+setInterval(async () => {
+  if (!state.allowed || state.edit) return;
+  try { await load(); applyHold(); render(); } catch {}
+}, 10000);
+setInterval(() => { if (state.allowed && state.open != null && !state.edit && !state.dealerMenu) render(); }, 1000);
+setInterval(async () => { if (state.allowed && state.open != null && !state.edit) { try { await loadTempo(); } catch {} } }, 2000);
+setInterval(paintClock, 200);
+</script>
+</body>
+</html>
