@@ -56,7 +56,9 @@
   .tableView { position: relative; width: 100%; max-width: 1100px; margin: 10px auto 0; aspect-ratio: 1.9 / 1; }
   .rail { position: absolute; inset: 9% 8%; border-radius: 999px; background: #3a2a1a; border: 4px solid #d8b25e; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
   .felt { position: absolute; inset: calc(9% + 14px) calc(8% + 14px); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12%; color: #fff; }
-  .felt .tno { font-size: clamp(24px, 4.4vw, 52px); font-weight: 900; letter-spacing: 4px; opacity: .9; line-height: 1.05; }
+  .felt .tno { font-size: clamp(30px, 5.6vw, 66px); font-weight: 900; letter-spacing: 5px; opacity: .95; line-height: 1.05; text-shadow: 0 2px 6px rgba(0,0,0,.35); }
+  /* with the clock running the table number stays on top, the count in the very middle (Leo, 4.12) */
+  .felt.clocking .tno { position: absolute; top: 7%; left: 0; right: 0; }
   .felt .tname { font-size: clamp(16px, 2.6vw, 28px); font-weight: 800; line-height: 1.15; margin-top: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .felt .lvl { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 700; opacity: .9; }
   .felt .blinds { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: .5px; text-shadow: 0 2px 4px rgba(0,0,0,.4); }
@@ -110,20 +112,30 @@
   .dealerMenu button.on::after { content: " ✓"; color: var(--pink); }
 
   /* Palms Clock */
-  .tempoBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: center; margin: 4px 0 6px; }
-  .streets { display: flex; background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 4px; }
-  .streets button { border: 0; background: transparent; color: var(--sec); font: inherit; font-weight: 800; padding: 8px 14px; border-radius: 999px; cursor: pointer; }
-  .streets button.on { background: var(--text); color: var(--ink); }
-  .tbtn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 9px 16px; font: inherit; font-weight: 800; cursor: pointer; }
-  .tbtn.go { background: #39ff14; color: #041; border-color: #39ff14; }
+  .tempoBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: center; margin: 4px 0 8px; }
+  .streets { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 5px; }
+  .streets button { border: 0; background: transparent; color: var(--sec); font: inherit; font-size: 16px; font-weight: 800; min-height: 48px; padding: 0 20px; border-radius: 14px; cursor: pointer;
+    transition: transform .08s, opacity .08s, background .15s; -webkit-tap-highlight-color: transparent; }
+  .streets button.on { background: var(--text); color: var(--ink); box-shadow: 0 4px 12px rgba(0,0,0,.35); }
+  .streets button:active { transform: scale(.96); opacity: .85; }
+  .tbtn { border: 1px solid var(--border); background: var(--card2); color: var(--text); border-radius: 16px; min-height: 58px; padding: 0 26px; font: inherit; font-size: 17px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 6px 16px rgba(0,0,0,.35); transition: transform .08s, opacity .08s; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .tbtn:active:not(:disabled) { transform: scale(.96); opacity: .85; }
+  .tbtn.go { background: #39ff14; color: #041; border-color: #39ff14; min-width: 150px; }
   .tbtn.on { background: var(--pink); color: var(--ink); border-color: var(--pink); }
-  .tbtn:disabled { opacity: .3; cursor: default; }
+  .tbtn.small { min-height: 42px; font-size: 14px; padding: 0 16px; box-shadow: none; }
+  .tbtn:disabled { opacity: .3; cursor: default; box-shadow: none; }
   .tempoOff { text-align: center; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
   .seat .bank { font-size: 11px; color: #9be7ff; font-weight: 800; }
   .seat.onclock { border-color: #39ff14; box-shadow: 0 0 0 3px rgba(57,255,20,.35), 0 8px 18px rgba(0,0,0,.45); }
-  .seat .editBtn { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--sec); font-size: 13px; cursor: pointer; padding: 2px; }
-  .clockFace { display: flex; flex-direction: column; align-items: center; }
-  .clockWho { font-size: clamp(15px, 2.4vw, 26px); font-weight: 900; opacity: .95; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  /* the stack pencil: a big round button beside the name box, on the side towards the felt */
+  .seat .editBtn { position: absolute; top: 50%; right: -26px; transform: translateY(-50%); width: 46px; height: 46px; border-radius: 50%;
+    background: var(--gold); color: var(--ink); border: 3px solid #14141a; font-size: 20px; font-weight: 900; cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(0,0,0,.5); transition: transform .08s; z-index: 2; }
+  .seat.inL .editBtn { right: auto; left: -26px; }
+  .seat .editBtn:active { transform: translateY(-50%) scale(.9); }
+  .clockFace { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .clockWho { position: absolute; bottom: 9%; left: 0; right: 0; font-size: clamp(15px, 2.4vw, 26px); font-weight: 900; opacity: .95; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   /* the clock fills the felt (Leo, 4.12) */
   .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(110px, 24vw, 320px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
   .clockNum.paused { color: #9be7ff; }
@@ -132,7 +144,7 @@
   .clockNum.grace { color: rgba(255,255,255,.35); text-shadow: none; }
   .clockNum.out { color: #ff073a; animation: flash .5s steps(1) infinite; }
   @keyframes flash { 50% { opacity: .2; } }
-  .clockSub { font-size: clamp(13px, 1.9vw, 20px); font-weight: 900; letter-spacing: 3px; opacity: .9; }
+  .clockSub { position: absolute; bottom: 20%; left: 0; right: 0; font-size: clamp(13px, 1.9vw, 20px); font-weight: 900; letter-spacing: 3px; opacity: .9; }
 
   @media (max-width: 1000px) { .room { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
@@ -274,7 +286,7 @@ function paintClock() {
   el.className = "clockNum " + (isPaused ? "paused" : ph.phase === "grace" ? "grace" : ph.phase === "bank" ? "bank" : ph.phase === "out" ? "out" : ph.ms <= 5000 ? "warn" : "");
   el.textContent = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : msText(ph.ms);
   const sub = document.getElementById("clockSub");
-  const kind = state.tempo.clock.street === "following" ? "FOLLOWING DECISION" : state.tempo.clock.street === "first" ? "FIRST DECISION" : (state.tempo.clock.street || "").toUpperCase();
+  const kind = state.tempo.clock.street === "following" ? "SUB DECISION" : state.tempo.clock.street === "first" ? "FIRST DECISION" : (state.tempo.clock.street || "").toUpperCase();
   if (sub) sub.textContent = isPaused ? "PAUSED" : ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : kind;
   if (ph.phase !== lastPhase) {
     if (ph.phase === "bank") beep(660, 250);
@@ -395,16 +407,17 @@ function renderTable(no) {
     const onClock = tp?.enabled && (tp.clock?.state === "running" || tp.clock?.state === "paused") ? Number(tp.clock.seat_no) : null;
     if (onClock != null) {
       const p = bySeat.get(onClock);
-      felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
-        <div class="clockFace"><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div>
-        <div class="clockNum" id="clockNum">·</div><div class="clockSub" id="clockSub"></div></div></div>`;
+      felt = `<div class="felt clocking" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
+        <div class="tno">TABLE ${no}</div>
+        <div class="clockFace"><div class="clockNum" id="clockNum">·</div></div>
+        <div class="clockSub" id="clockSub"></div><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div></div>`;
     }
     seatsHtml = seatRing(count, (s) => {
       const p = bySeat.get(s);
       if (!p) return { empty: true, html: `<div class="sno">${s}</div><div class="sname">Empty</div>` };
       const bank = tp?.enabled && tp.banks?.[s] != null ? `<div class="bank">⏱ ${msText(tp.banks[s])}</div>` : "";
       // as on the app's Tables: flag, name, exact stack, BB — and knock-outs in a KO event
-      return { tap: true, onclock: onClock === s, html: `${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
+      return { tap: true, onclock: onClock === s, html: `${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
         <div class="sstack">${p.x != null ? num(p.x) : "—"}</div>
         <div class="sbb">${p.x != null && bb ? bbOf(p.x, bb) + " BB" : ""}${p.k ? ` · ${p.k} KO` : ""}</div>
         ${p.u ? `<div class="by">✎ ${p.ub === "dealer" ? "dealer" : "player"} ${new Date(p.u).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div>` : ""}${bank}` };
@@ -426,13 +439,12 @@ function renderTable(no) {
     ? ""
     : tp.enabled
     ? `<div class="tempoBar">
-        <div class="streets">${[["first", "First decision · 20s"], ["following", "Following decision · 30s"]].map(([x, label]) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${label}</button>`).join("")}</div>
+        <div class="streets">${[["first", "First decision · 20s"], ["following", "Sub decision · 30s"]].map(([x, label]) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${label}</button>`).join("")}</div>
         <button class="tbtn go" id="acted" ${running || paused ? "" : "disabled"}>✓ Acted</button>
         ${paused
           ? `<button class="tbtn on" id="resume">▶ Resume</button>`
           : `<button class="tbtn" id="pause" ${running ? "" : "disabled"}>⏸ Pause</button>`}
-        <button class="tbtn" id="newHand">New hand</button>
-        ${state.role === "floor" ? `<button class="tbtn on" id="tempoSwitch">Palms Clock ON${tp.turbo ? " · turbo" : ""}</button>` : ""}
+        ${state.role === "floor" ? `<button class="tbtn on small" id="tempoSwitch">Palms Clock ON${tp.turbo ? " · turbo" : ""}</button>` : ""}
       </div>`
     : state.role === "floor"
     ? `<div class="tempoBar"><button class="tbtn" id="tempoSwitch">⏱ Turn Palms Clock on for this tournament</button></div>`
@@ -440,7 +452,6 @@ function renderTable(no) {
   $app.innerHTML = `
     <div class="topbar">
       <button class="back" id="back">‹ All tables</button>
-      <h1 style="margin-left:8px">Table ${no}</h1>
       ${dealerPickHtml()}
       <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap the player to act — ✎ for the stack" : "tap a player to update the stack"}<br>Updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
     </div>
@@ -466,8 +477,6 @@ function renderTable(no) {
     if (pz) pz.onclick = () => tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — no time is taken");
     const rs = document.getElementById("resume");
     if (rs) rs.onclick = () => tempoAction({ action: "tempo-resume", eventId: at.t.id, table: no });
-    const nh = document.getElementById("newHand");
-    if (nh) nh.onclick = () => { state.street = "first"; tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }); };
     const sw = document.getElementById("tempoSwitch");
     if (sw) sw.onclick = () => {
       const on = !tp.enabled;
@@ -625,7 +634,7 @@ function seatRing(count, seatOf) {
     const x = 50 + (innerWidth <= 640 ? 34 : 42) * Math.cos(a);
     const y = 50 + 44 * Math.sin(a);
     const { html, empty, tap, onclock } = seatOf(s);
-    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
+    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""} ${x > 50.5 ? "inL" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
   }
   return out.join("");
 }
