@@ -56,7 +56,7 @@
   .tableView { position: relative; width: 100%; max-width: 1100px; margin: 10px auto 0; aspect-ratio: 1.9 / 1; }
   .rail { position: absolute; inset: 9% 8%; border-radius: 999px; background: #3a2a1a; border: 4px solid #d8b25e; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
   .felt { position: absolute; inset: calc(9% + 14px) calc(8% + 14px); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12%; color: #fff; }
-  .felt .tno { font-size: clamp(14px, 2.2vw, 22px); font-weight: 800; letter-spacing: 3px; opacity: .8; }
+  .felt .tno { font-size: clamp(24px, 4.4vw, 52px); font-weight: 900; letter-spacing: 4px; opacity: .9; line-height: 1.05; }
   .felt .tname { font-size: clamp(16px, 2.6vw, 28px); font-weight: 800; line-height: 1.15; margin-top: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .felt .lvl { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 700; opacity: .9; }
   .felt .blinds { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: .5px; text-shadow: 0 2px 4px rgba(0,0,0,.4); }
@@ -117,19 +117,22 @@
   .tbtn { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 999px; padding: 9px 16px; font: inherit; font-weight: 800; cursor: pointer; }
   .tbtn.go { background: #39ff14; color: #041; border-color: #39ff14; }
   .tbtn.on { background: var(--pink); color: var(--ink); border-color: var(--pink); }
+  .tbtn:disabled { opacity: .3; cursor: default; }
   .tempoOff { text-align: center; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
   .seat .bank { font-size: 11px; color: #9be7ff; font-weight: 800; }
   .seat.onclock { border-color: #39ff14; box-shadow: 0 0 0 3px rgba(57,255,20,.35), 0 8px 18px rgba(0,0,0,.45); }
   .seat .editBtn { position: absolute; top: 4px; right: 6px; background: none; border: 0; color: var(--sec); font-size: 13px; cursor: pointer; padding: 2px; }
   .clockFace { display: flex; flex-direction: column; align-items: center; }
-  .clockWho { font-size: clamp(13px, 1.8vw, 18px); font-weight: 800; opacity: .9; }
-  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(60px, 13vw, 150px); line-height: 1; color: #39ff14; text-shadow: 0 0 24px currentColor; }
+  .clockWho { font-size: clamp(15px, 2.4vw, 26px); font-weight: 900; opacity: .95; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  /* the clock fills the felt (Leo, 4.12) */
+  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(110px, 24vw, 320px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
+  .clockNum.paused { color: #9be7ff; }
   .clockNum.warn { color: #ff6600; }
   .clockNum.bank { color: #ff073a; }
   .clockNum.grace { color: rgba(255,255,255,.35); text-shadow: none; }
   .clockNum.out { color: #ff073a; animation: flash .5s steps(1) infinite; }
   @keyframes flash { 50% { opacity: .2; } }
-  .clockSub { font-size: clamp(11px, 1.4vw, 14px); font-weight: 800; letter-spacing: 2px; opacity: .85; }
+  .clockSub { font-size: clamp(13px, 1.9vw, 20px); font-weight: 900; letter-spacing: 3px; opacity: .9; }
 
   @media (max-width: 1000px) { .room { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
@@ -201,7 +204,7 @@ const limitKey = (t) => `${t.game}|${t.sb}|${t.bb}`;
 
 let state = { cash: [], tours: [], open: null, loadedAt: null,
   session: null, allowed: false, name: "", mustChange: false, login: "password", step: "email", email: "", err: "", edit: null, fresh: false,
-  role: "dealer", tempo: null, street: "preflop", lockTable: null };
+  role: "dealer", tempo: null, street: "first", lockTable: null };
 // Who is dealing (Leo, 4.12): the tablet stays signed in at its table; at a
 // change of dealer, one tap on the dealer button and a name from the list —
 // no sign-in. Sample names for now; the real list comes later.
@@ -229,8 +232,7 @@ function bindDealerPick() {
 // a tap anywhere else closes the menu
 document.addEventListener("click", () => { if (state.dealerMenu) { state.dealerMenu = false; render(); } });
 
-// this tablet stays on its table (Leo, 4.12): set once, opened after every sign-in
-try { const t = Number(localStorage.getItem("palms-dealer-table")); if (t) state.lockTable = t; } catch {}
+// (a tablet kept on one table was taken out again, 4.12: the dealer opens the table)
 
 // ── Palms Clock (Triton Tempo): the table's clock, kept on the server ──
 async function loadTempo() {
@@ -242,8 +244,10 @@ async function loadTempo() {
 }
 function tempoPhase() {
   const c = state.tempo?.clock;
-  if (!c || c.state !== "running" || !c.started_at) return null;
-  const el = Date.now() + (state.tempo.offset || 0) - Date.parse(c.started_at);
+  if (!c || (c.state !== "running" && c.state !== "paused") || !c.started_at) return null;
+  // a paused clock stands where it stopped
+  const now = c.state === "paused" && c.paused_at ? Date.parse(c.paused_at) : Date.now() + (state.tempo.offset || 0);
+  const el = now - Date.parse(c.started_at);
   if (el < c.grace_ms) return { phase: "grace", ms: c.grace_ms - el };
   const b = el - c.grace_ms;
   if (b < c.base_ms) return { phase: "base", ms: c.base_ms - b };
@@ -266,10 +270,12 @@ function paintClock() {
   if (!el) return;
   const ph = tempoPhase();
   if (!ph) return;
-  el.className = "clockNum " + (ph.phase === "grace" ? "grace" : ph.phase === "bank" ? "bank" : ph.phase === "out" ? "out" : ph.ms <= 5000 ? "warn" : "");
+  const isPaused = state.tempo?.clock?.state === "paused";
+  el.className = "clockNum " + (isPaused ? "paused" : ph.phase === "grace" ? "grace" : ph.phase === "bank" ? "bank" : ph.phase === "out" ? "out" : ph.ms <= 5000 ? "warn" : "");
   el.textContent = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : msText(ph.ms);
   const sub = document.getElementById("clockSub");
-  if (sub) sub.textContent = ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : (state.tempo.clock.street || "").toUpperCase();
+  const kind = state.tempo.clock.street === "following" ? "FOLLOWING DECISION" : state.tempo.clock.street === "first" ? "FIRST DECISION" : (state.tempo.clock.street || "").toUpperCase();
+  if (sub) sub.textContent = isPaused ? "PAUSED" : ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : kind;
   if (ph.phase !== lastPhase) {
     if (ph.phase === "bank") beep(660, 250);
     if (ph.phase === "out") beep(440, 900, 0.3);
@@ -386,7 +392,7 @@ function renderTable(no) {
     const count = Math.max(9, ...at.players.map((p) => Number(p.s) || 0));
     // Palms Clock on this table: the felt shows the player on the clock
     const tp = state.tempo && state.tempo.eventId === t.id && state.tempo.table === no ? state.tempo : null;
-    const onClock = tp?.enabled && tp.clock?.state === "running" ? Number(tp.clock.seat_no) : null;
+    const onClock = tp?.enabled && (tp.clock?.state === "running" || tp.clock?.state === "paused") ? Number(tp.clock.seat_no) : null;
     if (onClock != null) {
       const p = bySeat.get(onClock);
       felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
@@ -415,13 +421,16 @@ function renderTable(no) {
   // the Palms Clock bar: the street, acted / stop, and the floor's switch
   const tp = at && at.kind === "tour" && state.tempo && state.tempo.table === no ? state.tempo : null;
   const running = tp?.clock?.state === "running";
+  const paused = tp?.clock?.state === "paused";
   const tempoBar = !tp
     ? ""
     : tp.enabled
     ? `<div class="tempoBar">
-        <div class="streets">${["preflop", "flop", "turn", "river"].map((x) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${x[0].toUpperCase() + x.slice(1)}</button>`).join("")}</div>
-        <button class="tbtn go" id="acted" ${running ? "" : "disabled"}>✓ Acted</button>
-        <button class="tbtn" id="stopClock" ${running ? "" : "disabled"}>⏸ Stop</button>
+        <div class="streets">${[["first", "First decision · 20s"], ["following", "Following decision · 30s"]].map(([x, label]) => `<button data-street="${x}" class="${state.street === x ? "on" : ""}">${label}</button>`).join("")}</div>
+        <button class="tbtn go" id="acted" ${running || paused ? "" : "disabled"}>✓ Acted</button>
+        ${paused
+          ? `<button class="tbtn on" id="resume">▶ Resume</button>`
+          : `<button class="tbtn" id="pause" ${running ? "" : "disabled"}>⏸ Pause</button>`}
         <button class="tbtn" id="newHand">New hand</button>
         ${state.role === "floor" ? `<button class="tbtn on" id="tempoSwitch">Palms Clock ON${tp.turbo ? " · turbo" : ""}</button>` : ""}
       </div>`
@@ -433,8 +442,6 @@ function renderTable(no) {
       <button class="back" id="back">‹ All tables</button>
       <h1 style="margin-left:8px">Table ${no}</h1>
       ${dealerPickHtml()}
-      <a class="back" href="../shotclock/" target="_blank" rel="noopener" style="text-decoration:none">⏱ Shot clock</a>
-      <button class="back" id="lockBtn">${state.lockTable === no ? "📌 This tablet's table" : "📌 Keep this tablet here"}</button>
       <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap the player to act — ✎ for the stack" : "tap a player to update the stack"}<br>Updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
     </div>
     ${tempoBar}
@@ -443,12 +450,6 @@ function renderTable(no) {
     ${state.edit ? editHtml(at) : ""}`;
   document.getElementById("back").onclick = () => { state.open = null; state.edit = null; state.tempo = null; render(); };
   bindDealerPick();
-  document.getElementById("lockBtn").onclick = () => {
-    state.lockTable = state.lockTable === no ? null : no;
-    try { state.lockTable ? localStorage.setItem("palms-dealer-table", String(no)) : localStorage.removeItem("palms-dealer-table"); } catch {}
-    toast(state.lockTable ? `This tablet opens Table ${no}` : "This tablet is free again");
-    render();
-  };
   if (at && at.kind === "tour") {
     const openEdit = (seat) => { state.edit = { seat, value: "" }; render(); document.getElementById("chips")?.focus(); };
     document.querySelectorAll(".seat.tap").forEach((el) => (el.onclick = () => {
@@ -461,10 +462,12 @@ function renderTable(no) {
     document.querySelectorAll("[data-street]").forEach((b) => (b.onclick = () => { state.street = b.dataset.street; render(); }));
     const acted = document.getElementById("acted");
     if (acted) acted.onclick = () => tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: true });
-    const stopB = document.getElementById("stopClock");
-    if (stopB) stopB.onclick = () => tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }, "Clock stopped — no time taken");
+    const pz = document.getElementById("pause");
+    if (pz) pz.onclick = () => tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — no time is taken");
+    const rs = document.getElementById("resume");
+    if (rs) rs.onclick = () => tempoAction({ action: "tempo-resume", eventId: at.t.id, table: no });
     const nh = document.getElementById("newHand");
-    if (nh) nh.onclick = () => { state.street = "preflop"; tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }); };
+    if (nh) nh.onclick = () => { state.street = "first"; tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }); };
     const sw = document.getElementById("tempoSwitch");
     if (sw) sw.onclick = () => {
       const on = !tp.enabled;
@@ -659,8 +662,6 @@ async function start(session) {
     state.mustChange = !!me.mustChange;
     state.role = me.role || "dealer";
     if (state.allowed) await load();
-    // a tablet kept on a table opens straight on it
-    if (state.allowed && state.lockTable && state.open == null) { state.open = state.lockTable; try { await loadTempo(); } catch {} }
   } catch (e) { state.err = e.message; }
   if (state.fresh && state.allowed) { state.fresh = false; await playIntro(`Welcome ${state.name}`); }
   render();
