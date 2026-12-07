@@ -113,8 +113,6 @@
   .plan .ptable.v .dots { max-width: 4.6cqw; }
   .others { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
   .others .ptable { width: 120px; }
-  .fit .planBox { flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .fit .plan { width: min(100cqw, calc(100cqh * 1376 / 708)); flex: none; }
   /* right column */
   .ringWrap { display: flex; align-items: center; gap: 18px; }
   .ring { width: 118px; height: 118px; flex: none; }
@@ -253,6 +251,9 @@
     .fit .dash > .col:last-child > .card:last-child { flex: 1; min-height: 0; overflow: auto; }
     .fit .ring { width: clamp(80px, 14vh, 118px); height: clamp(80px, 14vh, 118px); }
     .fit .updated { flex: none; margin-top: 6px; }
+    /* the room plan takes the height that is left, never more than fits */
+    .fit .planBox { flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+    .fit .plan { width: min(100cqw, calc(100cqh * 1376 / 708)); flex: none; }
   }
   /* thin dark scrollbars (the Live games list when many games run) */
   * { scrollbar-width: thin; scrollbar-color: #3a3a42 transparent; }
