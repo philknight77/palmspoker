@@ -91,6 +91,30 @@
   .dots i.f { background: currentColor; opacity: .9; }
   .full .pseats::after { content: " full"; font-weight: 700; }
 
+
+  /* the room as it stands (Leo, 7.12): the tables where they are in the room,
+     from the floor plan (src/floorPlan.ts — keep the two lists together) */
+  .planBox { position: relative; }
+  .plan { position: relative; width: 100%; aspect-ratio: 1376 / 708; container-type: inline-size; }
+  .plan .wall { position: absolute; border: 1px dashed rgba(255,255,255,.10); border-radius: 1.2cqw; pointer-events: none; }
+  .plan .spot { position: absolute; transform: translate(-50%, -50%); font-size: .85cqw; font-weight: 800; letter-spacing: .12cqw; color: rgba(255,255,255,.22); text-transform: uppercase; pointer-events: none; }
+  .plan .ptable, .fit .plan .ptable { position: absolute; aspect-ratio: auto; min-height: 0; height: auto; padding: 0 .5cqw; gap: .15cqw;
+    border-width: clamp(3px, .45cqw, 7px); }
+  .plan .ptable .pno, .fit .plan .ptable .pno { font-size: 2.4cqw; }
+  .plan .ptable .pgame, .fit .plan .ptable .pgame { font-size: .95cqw; }
+  .plan .ptable .pseats, .fit .plan .ptable .pseats { font-size: .95cqw; }
+  .plan .ptable .ptag { font-size: .7cqw; }
+  .plan .ptable .pname { font-size: .75cqw; }
+  .plan .ptable .dots i, .fit .plan .ptable .dots i { width: .45cqw; height: .45cqw; border-width: .1cqw; }
+  .plan .ptable.v .pgame, .plan .ptable.v .pname { font-size: .82cqw; line-height: 1.15; }
+  .plan .ptable.v .pfoot { flex-direction: column; gap: .2cqw; }
+  .plan .ptable:not(.v) .pfoot { flex-wrap: nowrap; gap: .5cqw; }
+  .plan .ptable .pseats { white-space: nowrap; }
+  .plan .ptable.v .dots { max-width: 4.6cqw; }
+  .others { display: flex; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  .others .ptable { width: 120px; }
+  .fit .planBox { flex: 1; min-height: 0; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .fit .plan { width: min(100cqw, calc(100cqh * 1376 / 708)); flex: none; }
   /* right column */
   .ringWrap { display: flex; align-items: center; gap: 18px; }
   .ring { width: 118px; height: 118px; flex: none; }
@@ -126,6 +150,10 @@
   input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; min-width: 0; }
   input:focus, select:focus, textarea:focus { outline: 2px solid var(--pink); outline-offset: -1px; }
   .w70 { width: 76px; } .w90 { width: 96px; } .w120 { width: 140px; }
+  .efields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .efield { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--sec); }
+  .efield input, .efield select { width: 100%; box-sizing: border-box; }
+  .efield.full { grid-column: 1 / -1; }
   .form { background: var(--card2); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .err { color: var(--danger); font-size: 13px; }
   .hint { color: var(--muted); font-size: 12px; }
@@ -162,6 +190,11 @@
   .bigNum small { font-size: 18px; color: var(--sec); }
   .maxBtn { background: transparent; border: 1px solid var(--border); color: var(--sec); border-radius: 999px; padding: 5px 11px; cursor: pointer; font-weight: 700; font-size: 12px; }
   .maxBtn.on { background: var(--text); color: var(--ink); border-color: var(--text); }
+  .seatGrid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+  .seatN { height: 48px; border-radius: 14px; border: 1px solid var(--border); background: var(--card2); color: var(--text); font-size: 20px; font-weight: 800; cursor: pointer; }
+  .seatN:hover { background: #33333a; }
+  .seatN.on { background: var(--pink); color: var(--ink); border-color: var(--pink); }
+  .seatN:active { transform: scale(0.94); }
   .wide { width: 100%; padding: 11px; font-size: 15px; }
 
   /* the intro after signing in */
@@ -471,7 +504,7 @@ function renderStaff() {
           ${list.map((u) => `
             <div class="tbl" data-u="${esc(u.id)}">
               <div style="flex:1;min-width:0">
-                <b>${esc(u.name || u.username)}</b>${u.owner ? ` <span class="hint">· owner</span>` : ""}${u.me ? ` <span class="hint">· you</span>` : ""}
+                <b>${esc(u.name || u.username)}</b>${u.role === "dealer" ? ` <span class="hint" style="color:var(--pink)">· dealer</span>` : ""}${u.owner ? ` <span class="hint">· owner</span>` : ""}${u.me ? ` <span class="hint">· you</span>` : ""}
                 <div class="hint">${u.staff ? `Card ${esc(u.username)} · ` : ""}${u.last ? `last in ${new Date(u.last).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}` : "never signed in"}</div>
               </div>
               ${u.staff && !u.me ? `<button class="btn pw" title="Back to the card number backwards; they choose a new one at the next sign-in">Reset password</button>` : ""}${u.staff && !u.owner && !u.me ? `<button class="btn danger rm">Remove</button>` : ""}
@@ -479,7 +512,11 @@ function renderStaff() {
         </div>
       </div>
       <div class="limit">
-        <div class="lname">Add floor managers</div>
+        <div class="lname">Add staff</div>
+        <div class="row">
+          <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="role" value="floor" checked /> Floor managers</label>
+          <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="role" value="dealer" /> Dealers <span class="hint">(dealer panel: stacks only)</span></label>
+        </div>
         <div class="hint">One per line: card number – full name. They sign in with the card number; the first password is the number backwards (1652 → 2561), then they choose their own.</div>
         <textarea id="bulk" rows="8" placeholder="1652 - Ani Raycheva&#10;48770 - Svetlin Tomov" style="background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;font:inherit;resize:vertical"></textarea>
         <div class="row"><button class="btn gold" id="addStaff">Create accounts</button></div>
@@ -497,11 +534,13 @@ function renderStaff() {
       people.push({ card: m[1].replace(/^0+/, ""), name: m[2].trim() });
     }
     if (!people.length) return (err.textContent = "Add at least one line.");
+    // floor managers run the floor panel; dealers only the dealer panel (2.12)
+    const role = document.querySelector('input[name="role"]:checked')?.value === "dealer" ? "dealer" : "floor";
     staffAct(async () => {
       const done = [], failed = [];
       for (const p of people) {
         try {
-          await floor("POST", { action: "staff-add", venueId: state.venue, username: p.card, name: p.name, password: pw(backwards(p.card)) });
+          await floor("POST", { action: "staff-add", venueId: state.venue, username: p.card, name: p.name, password: pw(backwards(p.card)), role });
           done.push(p.name);
         } catch (e) {
           failed.push(`${p.card} ${p.name}: ${e.message}`);
@@ -657,21 +696,83 @@ function ring(pct) {
   </svg>`;
 }
 
+// Where each table stands in the room (src/floorPlan.ts, plan units 1440×810);
+// drawn bigger here to carry the game and seats, so 16, 21 and 22 sit a little apart.
+// Table 23 is gone (Leo, 7.12). A new table: add it here and in floorPlan.ts.
+const ROOM_PLAN = [
+  { no: 9, x: 392, y: 118, dir: "h" }, { no: 7, x: 592, y: 118, dir: "h" }, { no: 4, x: 792, y: 118, dir: "h" }, { no: 1, x: 992, y: 118, dir: "h" },
+  { no: 16, x: 1132, y: 228, dir: "v" },
+  { no: 10, x: 492, y: 316, dir: "h" }, { no: 5, x: 692, y: 316, dir: "h" }, { no: 2, x: 892, y: 316, dir: "h" },
+  { no: 17, x: 1129, y: 440, dir: "v" }, { no: 20, x: 255, y: 486, dir: "v" },
+  { no: 11, x: 392, y: 514, dir: "h" }, { no: 8, x: 592, y: 514, dir: "h" }, { no: 6, x: 792, y: 514, dir: "h" }, { no: 3, x: 992, y: 514, dir: "h" },
+  { no: 19, x: 392, y: 712, dir: "h" }, { no: 18, x: 592, y: 712, dir: "h" }, { no: 12, x: 792, y: 712, dir: "h" }, { no: 13, x: 992, y: 712, dir: "h" },
+  { no: 14, x: 1257, y: 642, dir: "v" }, { no: 15, x: 1359, y: 642, dir: "v" },
+  { no: 22, x: 136, y: 312, dir: "v" }, { no: 21, x: 136, y: 518, dir: "v" },
+];
+const ROOM_WALLS = [
+  { x: 209, y: 68, w: 994, h: 688 }, // the main room
+  { x: 54, y: 212, w: 155, h: 404 }, // the alcove on the left (21, 22)
+  { x: 1202, y: 540, w: 212, h: 216 }, // the alcove on the right (14, 15)
+];
+const ROOM_SPOTS = [{ t: "Bar", x: 1120, y: 718 }, { t: "Cashier", x: 280, y: 208 }];
+// the part of the plan the panel shows, and how big a table is drawn there
+const PLAN_BOX = { x: 46, y: 60, w: 1376, h: 708 };
+const PLAN_LONG = 170, PLAN_SHORT = 96;
+const pct = (v, of) => `${((v / of) * 100).toFixed(3)}%`;
+const usePlan = () => window.innerWidth > 700;
+
+// one table of the room: tournament, open cash game, or closed
+function tableBtn(no, gs, style = "", cls = "") {
+  const t = runningAt(no);
+  const tr = !t && tourneyAt(no);
+  if (tr) return `<button class="ptable tour ${cls}" data-no="${no}" title="${esc(tr.t.name)}" style="${style}background:radial-gradient(ellipse at 50% 30%, ${tr.t.bar[1]}, ${tr.t.bar[0]})">
+    <span class="ptag">Tournament</span>
+    <span class="pno">${no}</span>
+    <span class="pname">${esc(shortName(tr.t.name))}</span>
+    <span class="pseats">${tr.count} player${tr.count === 1 ? "" : "s"}</span>
+  </button>`;
+  if (!t) return `<button class="ptable ${cls}" style="${style}" data-no="${no}"><span class="pno">${no}</span><span class="pfoot"><span class="pgame">Closed</span><span class="popen">+ open</span></span></button>`;
+  const total = t.seats_total ?? DEFAULT_SEATS, taken = t.seats_taken ?? 0;
+  return `<button class="ptable on ${taken >= total ? "full" : ""} ${cls}" style="${style}background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${colorOf(t, gs)} 70%, white), ${colorOf(t, gs)})" data-no="${no}">
+    <span class="pno">${no}</span>
+    <span class="pgame">${esc(limitName(t))}</span>
+    <span class="pfoot">${dots(taken, total)}<span class="pseats">${taken}/${total}</span></span>
+  </button>`;
+}
+
+// the room drawn as it stands; any table not on the plan (a new number) underneath
+function roomPlan(gs, nos) {
+  const B = PLAN_BOX;
+  const onPlan = new Set(ROOM_PLAN.map((p) => p.no));
+  const others = nos.filter((n) => !onPlan.has(n) && (runningAt(n) || tourneyAt(n)));
+  return `<div class="planBox"><div class="plan">
+      ${ROOM_WALLS.map((w) => `<div class="wall" style="left:${pct(w.x - B.x, B.w)};top:${pct(w.y - B.y, B.h)};width:${pct(w.w, B.w)};height:${pct(w.h, B.h)}"></div>`).join("")}
+      ${ROOM_SPOTS.map((p) => `<div class="spot" style="left:${pct(p.x - B.x, B.w)};top:${pct(p.y - B.y, B.h)}">${p.t}</div>`).join("")}
+      ${ROOM_PLAN.map((p) => {
+        const w = p.dir === "h" ? PLAN_LONG : PLAN_SHORT, h = p.dir === "h" ? PLAN_SHORT : PLAN_LONG;
+        const style = `left:${pct(p.x - w / 2 - B.x, B.w)};top:${pct(p.y - h / 2 - B.y, B.h)};width:${pct(w, B.w)};height:${pct(h, B.h)};`;
+        return tableBtn(p.no, gs, style, p.dir === "v" ? "v" : "");
+      }).join("")}
+    </div>
+    ${others.length ? `<div class="others"><span class="hint">Not on the plan:</span>${others.map((n) => tableBtn(n, gs)).join("")}</div>` : ""}
+  </div>`;
+}
+
 function renderPanel() {
   const gs = groups();
   const open = state.tables.filter((t) => t.is_running);
   const seated = open.reduce((a, t) => a + (t.seats_taken || 0), 0);
   const seats = open.reduce((a, t) => a + (t.seats_total ?? DEFAULT_SEATS), 0);
   const free = Math.max(0, seats - seated);
-  // 1–30, and any open table numbered past that
-  const extra = open.map((t) => t.table_no).filter((n) => n > TABLE_COUNT);
-  const nos = [...Array.from({ length: TABLE_COUNT }, (_, i) => i + 1), ...new Set(extra)];
+  // the room's tables (ROOM_PLAN), and any open table with another number
+  const inRoom = ROOM_PLAN.map((p) => p.no);
+  const nos = [...new Set([...inRoom, ...open.map((t) => t.table_no)])];
   const liveGames = gs.filter((g) => g.open.length);
   const tourneys = state.tourneys || [];
   const tourTables = tourneys.reduce((a, t) => a + t.byTable.size, 0);
   const tourPlayers = tourneys.reduce((a, t) => a + t.left, 0);
-  // a tournament table past 30 shows too
-  for (const t of tourneys) for (const n of t.byTable.keys()) if (n > TABLE_COUNT && !nos.includes(n)) nos.push(n);
+  // a tournament table not on the plan shows too
+  for (const t of tourneys) for (const n of t.byTable.keys()) if (!nos.includes(n)) nos.push(n);
   nos.sort((a, b) => a - b);
   const rows = Math.ceil(nos.length / 6);
   $app.classList.add("fit");
@@ -681,31 +782,13 @@ function renderPanel() {
     <div class="dash">
       <div class="col">
         <div class="kpis">
-          <div class="kpi pink"><small>Open tables</small><b>${open.length}</b><em>cash${tourTables ? ` · +${tourTables} tournament` : ` · of ${TABLE_COUNT} in the room`}</em></div>
+          <div class="kpi pink"><small>Open tables</small><b>${open.length}</b><em>cash${tourTables ? ` · +${tourTables} tournament` : ` · of ${ROOM_PLAN.length} in the room`}</em></div>
           <div class="kpi blue"><small>Cash players</small><b>${seated}</b><em>${open.length ? `${(seated / open.length).toFixed(1)} per table` : "no game running"}</em></div>
           <div class="kpi dark"><small style="color:var(--sec)">Free seats</small><b>${free}</b><div class="bar"><i style="width:${seats ? Math.round((seated / seats) * 100) : 0}%"></i></div></div>
         </div>
         <section class="card">
           <div class="cardHead"><h3>Tables</h3><span>tap a table to open it, change the players or close it</span></div>
-          <div class="room" style="--rows:${rows}">
-            ${nos.map((no) => {
-              const t = runningAt(no);
-              const tr = !t && tourneyAt(no);
-              if (tr) return `<button class="ptable tour" data-no="${no}" title="${esc(tr.t.name)}" style="background:radial-gradient(ellipse at 50% 30%, ${tr.t.bar[1]}, ${tr.t.bar[0]})">
-                <span class="ptag">Tournament</span>
-                <span class="pno">${no}</span>
-                <span class="pname">${esc(shortName(tr.t.name))}</span>
-                <span class="pseats">${tr.count} player${tr.count === 1 ? "" : "s"}</span>
-              </button>`;
-              if (!t) return `<button class="ptable" data-no="${no}"><span class="pno">${no}</span><span class="pfoot"><span class="pgame">Closed</span><span class="popen">+ open</span></span></button>`;
-              const total = t.seats_total ?? DEFAULT_SEATS, taken = t.seats_taken ?? 0;
-              return `<button class="ptable on ${taken >= total ? "full" : ""}" style="background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${colorOf(t, gs)} 70%, white), ${colorOf(t, gs)})" data-no="${no}">
-                <span class="pno">${no}</span>
-                <span class="pgame">${esc(limitName(t))}</span>
-                <span class="pfoot">${dots(taken, total)}<span class="pseats">${taken}/${total}</span></span>
-              </button>`;
-            }).join("")}
-          </div>
+          ${usePlan() ? roomPlan(gs, nos) : `<div class="room" style="--rows:${rows}">${nos.map((no) => tableBtn(no, gs)).join("")}</div>`}
         </section>
       </div>
       <div class="col">
@@ -787,7 +870,9 @@ function renderLimits() {
 }
 
 function stepper(taken, total, game) {
-  return `<div class="stepper">
+  // one tap for the number of players (Leo, 7.12), the − / + stay for fine steps
+  return `<div class="seatGrid">${Array.from({ length: total + 1 }, (_, n) => `<button class="seatN ${n === taken ? "on" : ""}" data-n="${n}">${n}</button>`).join("")}</div>
+    <div class="stepper">
       <button class="round big minus" title="One player less">−</button>
       <b class="bigNum">${taken}<small>/${total}</small></b>
       <button class="round big plus" title="One player more">+</button>
@@ -829,6 +914,7 @@ function modalHtml(gs) {
     </div></div>`;
   }
   const total = t.seats_total ?? DEFAULT_SEATS, taken = t.seats_taken ?? 0;
+  if (m.edit) return editHtml(t, gs);
   return `<div class="overlay"><div class="modal">
     <div class="mhead"><span class="swatch" style="background:${colorOf(t, gs)}">${m.no}</span><div class="mtitle">Table ${m.no} <span class="openTag">OPEN</span></div><button class="mclose" title="Close">×</button></div>
     <div class="mgame">${esc(limitName(t))} <span class="hint">${esc(buyin(t))}</span></div>
@@ -837,11 +923,60 @@ function modalHtml(gs) {
     ${m.change
       ? `<div class="mlabel">Switch to</div>${gameChips(gs.filter((g) => limitKey(g.sample) !== limitKey(t)), m.key, gs)}
          <div class="row"><button class="btn gold" id="mSwitch" ${m.key ? "" : "disabled"}>Switch game</button><button class="btn" id="mNoSwitch">Cancel</button></div>`
-      : `<button class="link" id="mChange" style="align-self:center">Change the game…</button>`}
+      : `<button class="btn gold wide" id="mDone">Done ✓</button>
+         <div class="row" style="justify-content:center"><button class="btn" id="mEdit">✎ Edit table</button><button class="link" id="mChange">Switch to another limit…</button></div>`}
     ${m.confirmClose
       ? `<div class="row" style="justify-content:center"><span>Close table ${m.no}?</span><button class="btn danger" id="mCloseYes">Yes, close it</button><button class="btn" id="mCloseNo">No</button></div>`
       : `<button class="btn danger wide" id="mClose">Close table ${m.no}</button>`}
   </div></div>`;
+}
+
+// Edit an open table in place (Leo, 7.12): game, blinds, buy-in, rake — the
+// players stay, nothing closes
+function editHtml(t, gs) {
+  const games = GAME_TYPES.includes(t.game) ? GAME_TYPES : [t.game, ...GAME_TYPES];
+  const val = (x) => (x == null ? "" : esc(String(x)));
+  return `<div class="overlay"><div class="modal">
+    <div class="mhead"><span class="swatch" style="background:${colorOf(t, gs)}">${t.table_no}</span><div class="mtitle">Edit table ${t.table_no}</div><button class="mclose" title="Close">×</button></div>
+    <div class="efields">
+      <label class="efield full">Game<select id="eGame">${games.map((g) => `<option ${g === t.game ? "selected" : ""}>${esc(g)}</option>`).join("")}</select></label>
+      <label class="efield" id="eSbL"><span id="eSbT">Small blind €</span><input id="eSb" inputmode="decimal" value="${val(t.sb)}" /></label>
+      <label class="efield" id="eBbL">Big blind €<input id="eBb" inputmode="decimal" value="${val(t.bb)}" /></label>
+      <label class="efield">Min buy-in €<input id="eMin" inputmode="numeric" value="${val(t.min_buyin)}" placeholder="none" /></label>
+      <label class="efield">Max buy-in €<input id="eMax" inputmode="numeric" value="${val(t.max_buyin)}" placeholder="no max" /></label>
+      <label class="efield">Rake %<input id="eRake" inputmode="decimal" value="${val(t.rake_pct)}" placeholder="none" /></label>
+      <label class="efield">Rake cap €<input id="eCap" inputmode="decimal" value="${val(t.rake_cap)}" placeholder="none" /></label>
+    </div>
+    <div class="err" id="eErr"></div>
+    <div class="row" style="justify-content:center"><button class="btn gold" id="eSave">Save changes</button><button class="btn" id="eCancel">Cancel</button></div>
+    <div class="hint">The table stays open with its players; players see the change at once.</div>
+  </div></div>`;
+}
+
+function bindEdit(t) {
+  const M = document.querySelector(".modal");
+  const v = (id) => M.querySelector("#" + id).value.trim();
+  const n = (id) => { const x = parseFloat(v(id).replace(",", ".")); return x > 0 ? x : null; };
+  const syncAnte = () => {
+    const ante = isAnte(v("eGame"));
+    M.querySelector("#eBbL").style.display = ante ? "none" : "";
+    M.querySelector("#eSbT").textContent = ante ? "Stake €" : "Small blind €";
+  };
+  M.querySelector("#eGame").onchange = syncAnte;
+  syncAnte();
+  M.querySelector("#eCancel").onclick = () => { state.modal.edit = false; render(); };
+  M.querySelector("#eSave").onclick = () => {
+    const game = v("eGame");
+    const sbv = n("eSb"), bbv = isAnte(game) ? sbv : n("eBb");
+    const err = (msg) => (M.querySelector("#eErr").textContent = msg);
+    if (!sbv || !bbv || bbv < sbv) return err("Check the blinds — big blind must be ≥ small blind.");
+    const mn = n("eMin"), mx = n("eMax");
+    if (mn && mx && mx < mn) return err("Max buy-in is under the min.");
+    const no = t.table_no;
+    state.modal = null;
+    act(() => floor("POST", { action: "edit", tableId: t.id, game, sb: sbv, bb: bbv,
+      min_buyin: mn, max_buyin: mx, rake_pct: n("eRake"), rake_cap: n("eCap") }), `Table ${no} updated`);
+  };
 }
 
 function bindModal(gs) {
@@ -870,6 +1005,7 @@ function bindModal(gs) {
   if (!t) {
     one(".minus").onclick = () => { m.taken = Math.max(0, m.taken - 1); render(); };
     one(".plus").onclick = () => { m.taken = Math.min(m.total, m.taken + 1); render(); };
+    all(".seatN").forEach((b) => (b.onclick = () => { m.taken = Number(b.dataset.n); render(); }));
     all(".maxBtn").forEach((b) => (b.onclick = () => { m.total = Number(b.dataset.max); m.taken = Math.min(m.taken, m.total); render(); }));
     one("#mOpen").onclick = () => {
       const g = groupOf(m.key);
@@ -880,10 +1016,19 @@ function bindModal(gs) {
     };
     return;
   }
+  if (m.edit) return bindEdit(t);
   const total = t.seats_total ?? DEFAULT_SEATS, taken = t.seats_taken ?? 0;
+  const ed = one("#mEdit");
+  if (ed) ed.onclick = () => { m.edit = true; m.change = false; render(); };
   // the players change at once, the window stays open
   one(".minus").onclick = () => taken > 0 && act(() => setSeats(t, taken - 1, total));
   one(".plus").onclick = () => taken < total && act(() => setSeats(t, taken + 1, total));
+  all(".seatN").forEach((b) => (b.onclick = () => {
+    const n = Number(b.dataset.n);
+    if (n !== taken) act(() => setSeats(t, n, total), `Table ${m.no} · ${n} player${n === 1 ? "" : "s"}`);
+  }));
+  const dn = one("#mDone");
+  if (dn) dn.onclick = shut;
   all(".maxBtn").forEach((b) => (b.onclick = () => {
     const n = Number(b.dataset.max);
     act(() => setSeats(t, Math.min(taken, n), n));
@@ -1023,6 +1168,14 @@ sb.auth.onAuthStateChange((_e, session) => {
 sb.auth.getSession().then(({ data }) => start(data.session));
 
 // live: other staff (or the app) change tables too
+// the room plan on a wide screen, the list on a phone: switch when the window crosses over
+let planWas = usePlan();
+window.addEventListener("resize", () => {
+  if (usePlan() === planWas) return;
+  planWas = usePlan();
+  if (state.venue && state.view === "cash" && !state.modal) render();
+});
+
 setInterval(async () => {
   if (!state.venue || state.view !== "cash" || state.busy || state.modal || state.limitForm || document.activeElement?.tagName === "INPUT") return;
   try { await loadTables(); render(); } catch {}
