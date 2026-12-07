@@ -312,8 +312,10 @@
   .brow .bl span { margin-left: auto; font-weight: 800; }
   .rakeModal { max-width: 560px; }
   .rakeRows { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow: auto; padding-right: 4px; }
-  .rrow { display: grid; grid-template-columns: 40px minmax(0, 1fr) 110px 36px; gap: 6px; align-items: center; }
+  .rrow { display: grid; grid-template-columns: 66px minmax(0, 1fr) 110px 36px; gap: 6px; align-items: center; }
   .rrow .rno { font-weight: 800; }
+  .rrow .rlimit { display: flex; align-items: center; gap: 8px; font-weight: 700; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rrow .rlimit .gdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .rrow select, .rrow input { padding: 8px 10px; }
   .rtotal { display: flex; justify-content: space-between; font-weight: 800; font-size: 17px; padding: 6px 2px 0; }
   @media (max-width: 700px) {
@@ -330,7 +332,7 @@
     .dcell { padding: 5px; min-height: 58px; border-radius: 10px; }
     .dcell .dt { font-size: 11px; }
     .dcell .ds, .dcell .need { font-size: 9px; }
-    .rrow { grid-template-columns: 34px minmax(0, 1fr) 84px 34px; }
+    .rrow { grid-template-columns: 62px minmax(0, 1fr) 84px 34px; }
   }
 </style>
 </head>
@@ -1335,6 +1337,8 @@ async function reloadStats() {
 }
 
 // ── one day's cash rake, table by table ──
+// the room's tables (and one already on the list that is not in the plan)
+const tableNos = (extra) => [...new Set([...ROOM_PLAN.map((p) => p.no), ...(extra != null ? [extra] : [])])].sort((a, b) => a - b);
 function limitOptions(extra = []) {
   const keys = groups().map((g) => limitKey(g.sample));
   for (const k of extra) if (k && !keys.includes(k)) keys.push(k);
@@ -1344,20 +1348,15 @@ async function openRakeDay(day) {
   state.rake = { day, rows: null, err: "", busy: false };
   renderStats();
   try {
-    const { rows } = await floor("POST", { action: "rake-day", venueId: state.venue, day });
-    const nos = [...new Set([...ROOM_PLAN.map((p) => p.no), ...rows.map((r) => r.table_no)])].sort((a, b) => a - b);
-    const today = day === gamingDay();
-    const list = [];
-    for (const no of nos) {
-      const saved = rows.filter((r) => r.table_no === no);
-      if (saved.length) for (const r of saved) list.push({ no, key: `${r.game}|${Number(r.sb)}|${Number(r.bb)}`, amount: String(Number(r.amount)) });
-      else {
-        // tonight's table: its game now; another day: the one it last had
-        const t = (today && runningAt(no)) || state.tables.find((x) => x.table_no === no && x.is_running) || state.tables.find((x) => x.table_no === no);
-        list.push({ no, key: t ? limitKey(t) : "", amount: "" });
-      }
-    }
-    if (state.rake?.day === day) { state.rake.rows = list; renderStats(); }
+    // only the tables that played that night, each at the limit it played
+    // (the panel's own record, cash_table_log), plus what was saved before
+    const { rows, played = [] } = await floor("POST", { action: "rake-day", venueId: state.venue, day });
+    const keyOf = (r) => `${r.game}|${Number(r.sb)}|${Number(r.bb)}`;
+    const list = new Map();
+    for (const p of played) list.set(`${p.table_no}#${keyOf(p)}`, { no: p.table_no, key: keyOf(p), amount: "", manual: false });
+    for (const r of rows) list.set(`${r.table_no}#${keyOf(r)}`, { no: r.table_no, key: keyOf(r), amount: String(Number(r.amount)), manual: false });
+    const sorted = [...list.values()].sort((a, b) => a.no - b.no || a.key.localeCompare(b.key));
+    if (state.rake?.day === day) { state.rake.rows = sorted; renderStats(); }
   } catch (e) {
     if (state.rake) { state.rake.err = e.message; renderStats(); }
   }
@@ -1369,16 +1368,22 @@ function rakeModalHtml() {
   return `<div class="overlay" id="rkOverlay"><div class="modal rakeModal">
     <div class="mhead"><div><div class="mtitle">Cash rake</div><div class="hint">${esc(label)} · the night that started this day</div></div><button class="mclose" id="rkClose">×</button></div>
     ${!r.rows ? `<div class="updated">${r.err ? `<span class="err">${esc(r.err)}</span>` : "Loading…"}</div>` : `
+    ${r.rows.length ? "" : `<div class="empty">No table was open in the panel that night${r.day < "2026-12-07" ? " (the panel keeps this from 7 December 2026)" : ""}. Add one below if a table played.</div>`}
     <div class="rakeRows">
-      ${r.rows.map((x, i) => `<div class="rrow">
-        <span class="rno">T${x.no}</span>
+      ${r.rows.map((x, i) => x.manual ? `<div class="rrow">
+        <select data-rk-no="${i}">${tableNos(x.no).map((n) => `<option value="${n}" ${n === x.no ? "selected" : ""}>T${n}</option>`).join("")}</select>
         <select data-rk-key="${i}"><option value="">— limit —</option>${opts.map((k) => `<option value="${esc(k)}" ${k === x.key ? "selected" : ""}>${esc(limitLabel(k))}</option>`).join("")}</select>
         <input data-rk-amt="${i}" inputmode="decimal" placeholder="${CUR} rake" value="${esc(x.amount)}" />
-        <button class="round" data-rk-add="${i}" title="Another limit on this table">+</button>
+        <button class="round" data-rk-del="${i}" title="Remove this line">×</button>
+      </div>` : `<div class="rrow">
+        <span class="rno">T${x.no}</span>
+        <span class="rlimit"><i class="gdot" style="background:${limitColorKey(x.key)}"></i>${esc(limitLabel(x.key))}</span>
+        <input data-rk-amt="${i}" inputmode="decimal" placeholder="${CUR} rake" value="${esc(x.amount)}" />
+        <span></span>
       </div>`).join("")}
     </div>
+    <button class="link" id="rkAdd" style="align-self:flex-start">+ A table that is not on the list</button>
     <div class="rtotal"><span>Day total</span><span id="rkTotal"></span></div>
-    <div class="hint">Leave a table empty if it did not play. + adds a second line when a table changed limit.</div>
     <div class="err" id="rkErr">${esc(r.err)}</div>
     <div class="row" style="justify-content:center"><button class="btn gold" id="rkSave">Save</button><button class="btn" id="rkCancel">Cancel</button></div>`}
   </div></div>`;
@@ -1388,6 +1393,7 @@ function syncRake() {
   const r = state.rake;
   if (!r?.rows) return;
   document.querySelectorAll("[data-rk-key]").forEach((el) => (r.rows[Number(el.dataset.rkKey)].key = el.value));
+  document.querySelectorAll("[data-rk-no]").forEach((el) => (r.rows[Number(el.dataset.rkNo)].no = Number(el.value)));
   document.querySelectorAll("[data-rk-amt]").forEach((el) => (r.rows[Number(el.dataset.rkAmt)].amount = el.value.trim()));
 }
 function showRakeTotal() {
@@ -1405,12 +1411,20 @@ function bindRakeModal() {
   if (!state.rake.rows) return;
   showRakeTotal();
   document.querySelectorAll("[data-rk-amt], [data-rk-key]").forEach((el) => (el.oninput = showRakeTotal));
-  document.querySelectorAll("[data-rk-add]").forEach((b) => (b.onclick = () => {
+  // a table that played without being opened in the panel: picked by hand
+  document.getElementById("rkAdd").onclick = () => {
     syncRake();
-    const i = Number(b.dataset.rkAdd);
-    state.rake.rows.splice(i + 1, 0, { no: state.rake.rows[i].no, key: "", amount: "" });
+    const used = new Set(state.rake.rows.map((x) => x.no));
+    const no = tableNos().find((n) => !used.has(n)) ?? tableNos()[0];
+    state.rake.rows.push({ no, key: "", amount: "", manual: true });
     renderStats();
-    document.querySelector(`[data-rk-key="${i + 1}"]`)?.focus();
+    const i = state.rake.rows.length - 1;
+    document.querySelector(`[data-rk-no="${i}"]`)?.focus();
+  };
+  document.querySelectorAll("[data-rk-del]").forEach((b) => (b.onclick = () => {
+    syncRake();
+    state.rake.rows.splice(Number(b.dataset.rkDel), 1);
+    renderStats();
   }));
   document.getElementById("rkSave").onclick = async () => {
     syncRake();
