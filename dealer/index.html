@@ -542,7 +542,7 @@ function renderRoom() {
       <img src="../floor/logo.png" alt="" />
       <h1>Palms <span>Dealer</span></h1>
       ${dealerPickHtml()}
-      <div class="right"><b style="color:var(--text)">Welcome, ${esc(state.name)}</b> · <button class="linkBtn" id="out">Sign out</button><br>Tap a table to see its players · updated ${state.loadedAt ? state.loadedAt.toLocaleTimeString("en-GB") : "—"}</div>
+      <div class="right"><b style="color:var(--text)">Welcome, ${esc(state.name)}</b> · <button class="linkBtn" id="out">Sign out</button><br>Tap a table to see its players</div>
     </div>
     <div class="room">
       ${nos.map((no) => {
@@ -598,7 +598,7 @@ function renderTable(no) {
       return { tap: true, onclock: onClock === s, checked: ci, html: `<button class="ciBtn ${ci ? "in" : ""}" data-ci="${s}">${ci ? "✓ IN" : "Check in"}</button>${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
         <div class="sstack">${p.x != null ? num(p.x) : "—"}</div>
         ${p.k ? `<div class="sbb">${p.k} KO</div>` : ""}
-        ${p.u ? `<div class="by">✎ ${p.ub === "dealer" ? "dealer" : "player"} ${new Date(p.u).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div>` : ""}${bank}` };
+        ${bank}` };
     });
   } else if (at && at.kind === "cash") {
     const c = at.c;
