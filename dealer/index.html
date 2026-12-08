@@ -182,6 +182,13 @@
   .seat.inL .editBtn { right: auto; left: -26px; }
   .seat .editBtn:active { transform: translateY(-50%) scale(.9); }
   /* base time over (8.12): the clock waits for the dealer — TIME BANK starts the bank */
+  /* the same countdown on the player's own seat (8.12), so the dealer sees whose time runs */
+  .seat .bank.live { color: #39ff14; border-color: currentColor; text-shadow: 0 0 10px currentColor; box-shadow: 0 0 12px currentColor; background: rgba(0,0,0,.35); font-size: clamp(30px, 3.8vw, 46px); }
+  .seat .bank.live[data-ph="warn"] { color: #ff6600; }
+  .seat .bank.live[data-ph="bank"], .seat .bank.live[data-ph="out"] { color: #ff073a; }
+  .seat .bank.live[data-ph="ask"] { color: #ff073a; animation: flash .8s steps(1) infinite; }
+  .seat .bank.live[data-ph="paused"] { color: #9be7ff; }
+  .seat .bank.live[data-ph="grace"] { color: rgba(255,255,255,.45); text-shadow: none; box-shadow: none; }
   .clockNum.long { font-size: clamp(110px, 19vw, 250px); }
   .clockNum.ask { color: #ff073a; animation: flash .8s steps(1) infinite; }
   .bankBtn { position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%); z-index: 3; display: none; cursor: pointer;
@@ -189,10 +196,11 @@
     padding: 14px 30px; border-radius: 999px; border: 2.5px solid #ff073a; color: #fff; background: rgba(255,7,58,.55);
     box-shadow: 0 0 22px rgba(255,7,58,.85); -webkit-tap-highlight-color: transparent; }
   .bankBtn:active { transform: translateX(-50%) scale(.92); }
-  .clockFace { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  /* the countdown sits a little above the middle, clear of the decision line under it (8.12) */
+  .clockFace { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 8%; }
   .clockWho { position: absolute; bottom: 9%; left: 0; right: 0; font-size: clamp(15px, 2.4vw, 26px); font-weight: 900; opacity: .95; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   /* the clock fills the felt (Leo, 4.12) */
-  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(150px, 33vw, 440px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
+  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(140px, 29vw, 380px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
   .clockNum.paused { color: #9be7ff; }
   .clockNum.warn { color: #ff6600; }
   .clockNum.bank { color: #ff073a; }
@@ -413,6 +421,11 @@ function paintClock() {
   const txt = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : String(Math.ceil(ph.ms / 1000));
   el.textContent = txt;
   if (txt.length >= 3) el.classList.add("long");
+  const sc = document.getElementById("seatClock");
+  if (sc) {
+    sc.dataset.ph = el.className.replace(/clockNum|long/g, "").trim() || "base";
+    sc.textContent = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : String(Math.ceil(ph.ms / 1000));
+  }
   const sub = document.getElementById("clockSub");
   const kind = state.tempo.clock.street === "following" ? "SUB DECISION" : state.tempo.clock.street === "first" ? "FIRST DECISION" : (state.tempo.clock.street || "").toUpperCase();
   if (sub) sub.textContent = isPaused ? "PAUSED" : ph.phase === "ask" ? "" : ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : kind;
@@ -592,7 +605,9 @@ function renderTable(no) {
     seatsHtml = seatRing(count, (s) => {
       const p = bySeat.get(s);
       if (!p) return { empty: true, html: `<div class="sno">${s}</div><div class="sname">Empty</div>` };
-      const bank = tp?.enabled && tp.banks?.[s] != null ? `<div><span class="bank">${msText(tp.banks[s])}</span></div>` : "";
+      const bank = tp?.enabled && onClock === s
+        ? `<div><span class="bank live" id="seatClock">·</span></div>`
+        : tp?.enabled && tp.banks?.[s] != null ? `<div><span class="bank">${msText(tp.banks[s])}</span></div>` : "";
       // as on the app's Tables: flag, name, exact stack, BB — and knock-outs in a KO event
       const ci = isIn(t.id, no, s);
       return { tap: true, onclock: onClock === s, checked: ci, html: `<button class="ciBtn ${ci ? "in" : ""}" data-ci="${s}">${ci ? "✓ IN" : "Check in"}</button>${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
