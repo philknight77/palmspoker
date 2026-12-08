@@ -143,6 +143,17 @@
   .tbtn.small { min-height: 42px; font-size: 14px; padding: 0 16px; box-shadow: none; }
   .tbtn:disabled { opacity: .3; cursor: default; box-shadow: none; }
   .tempoOff { text-align: center; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+  /* shot clock (8.12): bottom-left, like the app's bell — faint when off, lit when on at this table */
+  .shotBtn { position: fixed; left: 18px; bottom: 18px; z-index: 30; width: 86px; height: 86px; border-radius: 50%; padding: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer;
+    background: rgba(255,255,255,.04); border: 1.5px solid rgba(255,255,255,.14); color: var(--text); font-family: inherit;
+    transition: transform .08s, background .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; user-select: none; }
+  .shotBtn .ic { font-size: 30px; line-height: 1; opacity: .32; }
+  .shotBtn .lb { font-size: 10px; font-weight: 900; letter-spacing: .06em; opacity: .45; }
+  .shotBtn.on { background: rgba(255,212,0,.22); border-color: #FFD400; box-shadow: 0 0 16px rgba(255,212,0,.75); }
+  .shotBtn.on .ic, .shotBtn.on .lb { opacity: 1; }
+  .shotBtn.on .lb { color: #FFD400; }
+  .shotBtn:active { transform: scale(.88); }
   .seat .bank { font-size: 11px; color: #9be7ff; font-weight: 800; }
   .seat.onclock { border-color: #39ff14; box-shadow: 0 0 0 3px rgba(57,255,20,.35), 0 8px 18px rgba(0,0,0,.45); }
   /* the stack pencil: a big round button beside the name box, on the side towards the felt */
@@ -531,11 +542,11 @@ function renderTable(no) {
         ${paused
           ? `<button class="tbtn on" id="resume">▶ Resume</button>`
           : `<button class="tbtn" id="pause" ${running ? "" : "disabled"}>⏸ Pause</button>`}
-        ${state.role === "floor" ? `<button class="tbtn on small" id="tempoSwitch">Palms Clock ON${tp.turbo ? " · turbo" : ""}</button>` : ""}
+        ${state.role === "floor" ? `<button class="tbtn ${tp.tournamentOn ? "on" : ""} small" id="tempoSwitch">${tp.tournamentOn ? `Palms Clock ON · all tables${tp.turbo ? " · turbo" : ""}` : "Turn on for all tables"}</button>` : ""}
       </div>`
     : state.role === "floor"
     ? `<div class="tempoBar"><button class="tbtn" id="tempoSwitch">⏱ Turn Palms Clock on for this tournament</button></div>`
-    : `<div class="tempoOff">Palms Clock is off for this tournament</div>`;
+    : `<div class="tempoOff">Shot clock is off at this table — tap ⏱ bottom-left to turn it on</div>`;
   $app.innerHTML = `
     <div class="topbar">
       <button class="back" id="signOut">Sign out</button>
@@ -545,7 +556,8 @@ function renderTable(no) {
     ${tempoBar}
     <div class="tableView"><div class="rail"></div>${felt}<div class="dealerTag">DEALER</div>${seatsHtml}</div>
     ${below}
-    ${state.edit ? editHtml(at) : ""}`;
+    ${state.edit ? editHtml(at) : ""}
+    ${tp ? `<button class="shotBtn ${tp.enabled ? "on" : ""}" id="shotBtn" aria-label="Shot clock"><span class="ic">⏱</span><span class="lb">SHOT CLOCK</span></button>` : ""}`;
   document.getElementById("signOut").onclick = signOut;
   bindDealerPick();
   if (at && at.kind === "tour") {
@@ -580,9 +592,17 @@ function renderTable(no) {
     if (pz) pz.onclick = () => tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — no time is taken");
     const rs = document.getElementById("resume");
     if (rs) rs.onclick = () => tempoAction({ action: "tempo-resume", eventId: at.t.id, table: no });
+    // the shot clock at this table only (8.12): any dealer turns it on or off
+    const shot = document.getElementById("shotBtn");
+    if (shot) shot.onclick = () => {
+      if (tp.tournamentOn && !tp.tableOn) { toast("Palms Clock is on for the whole tournament — the floor turns it off"); return; }
+      const on = !tp.tableOn;
+      if (!on && running && !confirm("A player's time is running. Turn the shot clock off at this table?")) return;
+      tempoAction({ action: "tempo-table", eventId: at.t.id, table: no, on }, on ? `Shot clock on — Table ${no}` : `Shot clock off — Table ${no}`);
+    };
     const sw = document.getElementById("tempoSwitch");
     if (sw) sw.onclick = () => {
-      const on = !tp.enabled;
+      const on = !tp.tournamentOn;
       if (!on && !confirm("Turn Palms Clock off for this tournament?")) return;
       tempoAction({ action: "tempo-enable", eventId: at.t.id, on }, on ? "Palms Clock on" : "Palms Clock off");
     };
