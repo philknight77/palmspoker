@@ -88,6 +88,13 @@
   .err { color: #ff8a8a; font-size: 13px; min-height: 16px; }
   .who { display: flex; align-items: center; gap: 10px; }
   .seat.tap { cursor: pointer; }
+  /* check-in (8.12): a button under the seat; green once the player is in */
+  .seat .ciBtn { position: absolute; bottom: -17px; left: 50%; transform: translateX(-50%); border-radius: 999px; padding: 4px 12px;
+    font-family: inherit; font-size: 12px; font-weight: 900; line-height: 1.2; white-space: nowrap; cursor: pointer;
+    background: #24242c; color: var(--sec); border: 1.5px solid #4a4a55; }
+  .seat .ciBtn.in { background: #22c55e; color: #04140a; border-color: #22c55e; }
+  .seat .ciBtn:active { transform: translateX(-50%) scale(.92); }
+  .seat.checked { border-color: #22c55e; }
   .seat.tap:hover { border-color: var(--pink); }
   .seat .by { font-size: 10px; color: var(--pink); font-weight: 700; }
   .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10; overflow-y: auto; }
@@ -391,8 +398,14 @@ async function load() {
     try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
     return { ...r, bar };
   });
+  // who has checked in at the tables (only the ones still in their seat)
+  try {
+    const r = await api("POST", { action: "checkins" });
+    state.checkins = new Set((r.checkins || []).map((c) => `${c.event_id}|${c.table_no}|${c.seat_no}`));
+  } catch { state.checkins = state.checkins || new Set(); }
   state.loadedAt = new Date();
 }
+const isIn = (eventId, table, seat) => !!state.checkins && state.checkins.has(`${eventId}|${table}|${seat}`);
 
 function cashColor(t) {
   const uniq = [];
@@ -446,7 +459,7 @@ function renderRoom() {
         const at = atTable(no);
         if (!at) return `<button class="ptable" data-no="${no}"><span class="pno">${no}</span><span class="pgame">closed</span></button>`;
         if (at.kind === "tour") return `<button class="ptable on" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, ${at.t.bar[1]}, ${at.t.bar[0]})">
-          <span class="pno">${no}</span><span class="pgame">${esc(at.t.name)}</span><span class="pseats">${at.players.length} players</span></button>`;
+          <span class="pno">${no}</span><span class="pgame">${esc(at.t.name)}</span><span class="pseats">${at.players.length} players · ✓ ${at.players.filter((p) => isIn(at.t.id, no, Number(p.s))).length}</span></button>`;
         const c = at.c;
         return `<button class="ptable on cash" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${cashColor(c)} 70%, white), ${cashColor(c)})">
           <span class="pno">${no}</span><span class="pgame">${esc(limitName(c))}</span><span class="pseats">${c.seats_taken ?? 0}/${c.seats_total ?? 8}</span></button>`;
@@ -491,7 +504,8 @@ function renderTable(no) {
       if (!p) return { empty: true, html: `<div class="sno">${s}</div><div class="sname">Empty</div>` };
       const bank = tp?.enabled && tp.banks?.[s] != null ? `<div class="bank">⏱ ${msText(tp.banks[s])}</div>` : "";
       // as on the app's Tables: flag, name, exact stack, BB — and knock-outs in a KO event
-      return { tap: true, onclock: onClock === s, html: `${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
+      const ci = isIn(t.id, no, s);
+      return { tap: true, onclock: onClock === s, checked: ci, html: `<button class="ciBtn ${ci ? "in" : ""}" data-ci="${s}">${ci ? "✓ IN" : "Check in"}</button>${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
         <div class="sstack">${p.x != null ? num(p.x) : "—"}</div>
         <div class="sbb">${p.x != null && bb ? bbOf(p.x, bb) + " BB" : ""}${p.k ? ` · ${p.k} KO` : ""}</div>
         ${p.u ? `<div class="by">✎ ${p.ub === "dealer" ? "dealer" : "player"} ${new Date(p.u).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div>` : ""}${bank}` };
@@ -546,6 +560,21 @@ function renderTable(no) {
       else openEdit(seat);
     }));
     document.querySelectorAll(".editBtn").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openEdit(Number(b.dataset.edit)); }));
+    // check-in: the player sat down and showed the card (tap again to undo)
+    document.querySelectorAll(".ciBtn").forEach((b) => (b.onclick = async (e) => {
+      e.stopPropagation();
+      const seat = Number(b.dataset.ci);
+      const on = !isIn(at.t.id, no, seat);
+      b.disabled = true;
+      try {
+        await api("POST", { action: "checkin", eventId: at.t.id, table: no, seat, on });
+        state.checkins = state.checkins || new Set();
+        const k = `${at.t.id}|${no}|${seat}`;
+        if (on) state.checkins.add(k); else state.checkins.delete(k);
+        toast(on ? `Seat ${seat} checked in ✓` : `Seat ${seat}: check-in undone`);
+      } catch (err) { toast(err.message); }
+      render();
+    }));
     document.querySelectorAll("[data-street]").forEach((b) => (b.onclick = () => { state.street = b.dataset.street; render(); }));
     const pz = document.getElementById("pause");
     if (pz) pz.onclick = () => tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — no time is taken");
@@ -759,8 +788,8 @@ function seatRing(count, seatOf) {
     // the seats stay on the screen: a narrower ring where they take more width
     const x = 50 + (innerWidth <= 640 ? 34 : 42) * Math.cos(a);
     const y = 50 + 44 * Math.sin(a);
-    const { html, empty, tap, onclock } = seatOf(s);
-    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""} ${x > 50.5 ? "inL" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
+    const { html, empty, tap, onclock, checked } = seatOf(s);
+    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""} ${checked ? "checked" : ""} ${x > 50.5 ? "inL" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
   }
   return out.join("");
 }
