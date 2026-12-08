@@ -304,12 +304,13 @@
   .dcell .ds { font-size: 11px; color: var(--sec); white-space: nowrap; }
   .dcell .ds.ok { color: var(--open); }
   .dcell .sm { display: none; }
+  .neg, .dcell .dt.neg, .dcell .ds.neg { color: var(--danger) !important; }
   .dcell .need { font-size: 11px; color: var(--peach); font-weight: 700; white-space: nowrap; }
   .blist { display: flex; flex-direction: column; gap: 12px; }
   .brow .bl { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
   .brow .bl .gdot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
   .brow .bl em { font-style: normal; color: var(--muted); font-weight: 600; font-size: 12px; }
-  .brow .bl span { margin-left: auto; font-weight: 800; }
+  .brow .bl span { margin-left: auto; font-weight: 800; white-space: nowrap; flex: none; padding-left: 6px; }
   .rakeModal { max-width: 560px; }
   .rakeRows { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow: auto; padding-right: 4px; }
   .rrow { display: grid; grid-template-columns: 66px minmax(0, 1fr) 110px 36px; gap: 6px; align-items: center; }
@@ -1173,8 +1174,11 @@ function bindLimitForm() {
 // arrows to the ones before. The money is for the owners; staff fill days in.
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 // a phone's calendar: "€1.2k"
-const moneyShort = (n) => (n >= 1000 ? `${CUR}${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `${CUR}${Math.round(n)}`);
-const money = (n) => `${CUR}${(Math.round(n * 100) / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}`;
+// a loss (a tournament's overlay) reads "−€700"
+const sign = (n) => (n < 0 ? "−" : "");
+const moneyShort = (n) => { const a = Math.abs(n); return sign(n) + (a >= 1000 ? `${CUR}${(a / 1000).toFixed(a >= 10000 ? 0 : 1)}k` : `${CUR}${Math.round(a)}`); };
+const money = (n) => `${sign(n)}${CUR}${(Math.round(Math.abs(n) * 100) / 100).toLocaleString("en-GB", { maximumFractionDigits: 2 })}`;
+const neg = (n) => (n < 0 ? "neg" : "");
 // the night runs past midnight: before noon the day to fill in is yesterday
 const gamingDay = () => { const d = new Date(); if (d.getHours() < 12) d.setDate(d.getDate() - 1); return ymd(d); };
 function periodRange(p, a) {
@@ -1224,10 +1228,12 @@ const sumBy = (rows, keyOf, valOf) => {
 };
 function bars(list, colorFor, labelFor = (k) => k, note = () => "") {
   if (!list.length) return `<div class="empty">Nothing in this period yet.</div>`;
-  const max = Math.max(...list.map((x) => x[1]), 1);
+  const max = Math.max(...list.map((x) => Math.abs(x[1])), 1);
+  // a loss in red, its bar as long as the loss
+  const col = (k, v) => (v < 0 ? "var(--danger)" : colorFor(k));
   return `<div class="blist">${list.map(([k, v]) => `
-    <div class="brow"><div class="bl"><i class="gdot" style="background:${colorFor(k)}"></i>${esc(labelFor(k))}<em>${esc(note(k))}</em><span>${money(v)}</span></div>
-      <div class="bar"><i style="width:${((v / max) * 100).toFixed(1)}%;background:${colorFor(k)}"></i></div></div>`).join("")}</div>`;
+    <div class="brow"><div class="bl"><i class="gdot" style="background:${col(k, v)}"></i>${esc(labelFor(k))}<em>${esc(note(k))}</em><span class="${neg(v)}">${money(v)}</span></div>
+      <div class="bar"><i style="width:${((Math.abs(v) / max) * 100).toFixed(1)}%;background:${col(k, v)}"></i></div></div>`).join("")}</div>`;
 }
 const GAME_COLORS = { NLH: "#f2c14e", PLO: "#4cc9f0", "DEALER'S CHOICE": "#a78bfa", "BOMB POT": "#ff7b45", OFCP: "#3df0ae", Tournaments: "#f5c2e7" };
 const gameColor = (g) => GAME_COLORS[g] || limitColorKey(g);
@@ -1244,7 +1250,7 @@ function calendar(s, perDay) {
       const days = [...filled].filter((d) => d.startsWith(pre)).length;
       const name = new Date(y, m, 1).toLocaleDateString("en-GB", { month: "short" });
       return `<button class="dcell" data-month="${m}"><span class="dn">${name}</span>
-        ${s.data?.owner ? `<span class="dt">${cash + tour ? `<span class="lg">${money(cash + tour)}</span><span class="sm">${moneyShort(cash + tour)}</span>` : "—"}</span>` : ""}
+        ${s.data?.owner ? `<span class="dt ${neg(cash + tour)}">${cash || tour ? `<span class="lg">${money(cash + tour)}</span><span class="sm">${moneyShort(cash + tour)}</span>` : "—"}</span>` : ""}
         <span class="ds">${days} day${days === 1 ? "" : "s"} filled in</span></button>`;
     }).join("")}</div>`;
   }
@@ -1256,8 +1262,8 @@ function calendar(s, perDay) {
     const future = k > today;
     cells.push(`<button class="dcell ${future ? "future" : ""} ${k === today ? "today" : ""}" ${future ? "disabled" : `data-day="${k}"`}>
       <span class="dn">${d.getDate()}</span>
-      ${s.data?.owner && v.cash + v.tour ? `<span class="dt"><span class="lg">${money(v.cash + v.tour)}</span><span class="sm">${moneyShort(v.cash + v.tour)}</span></span>` : ""}
-      ${s.data?.owner && v.tour ? `<span class="ds tr">🏆 ${money(v.tour)}</span>` : ""}
+      ${s.data?.owner && (v.cash || v.tour) ? `<span class="dt ${neg(v.cash + v.tour)}"><span class="lg">${money(v.cash + v.tour)}</span><span class="sm">${moneyShort(v.cash + v.tour)}</span></span>` : ""}
+      ${s.data?.owner && v.tour ? `<span class="ds tr ${neg(v.tour)}">🏆 ${money(v.tour)}</span>` : ""}
       ${!future ? (filled.has(k) ? `<span class="ds ok"><span class="lg">✓ cash</span><span class="sm">✓</span></span>` : `<span class="need"><span class="lg">+ cash rake</span><span class="sm">+</span></span>`) : ""}
     </button>`);
   }
@@ -1272,13 +1278,17 @@ function renderStats() {
   const tours = owner ? d.tournaments || [] : [];
   const amt = (r) => Number(r.amount) || 0;
   const cashTotal = cash.reduce((a, r) => a + amt(r), 0);
-  const tourTotal = tours.reduce((a, t) => a + t.rake, 0);
+  // tournaments count net: rake less what the house added to make the guarantee
+  const tourRake = tours.reduce((a, t) => a + t.rake, 0);
+  const tourOverlay = tours.reduce((a, t) => a + (t.overlay || 0), 0);
+  const tourTotal = tourRake - tourOverlay;
   const perDay = new Map();
   const at = (k) => perDay.get(k) || (perDay.set(k, { cash: 0, tour: 0 }), perDay.get(k));
   for (const r of cash) at(r.day).cash += amt(r);
-  for (const t of tours) at(t.day).tour += t.rake;
+  for (const t of tours) at(t.day).tour += t.rake - (t.overlay || 0);
   const byGame = sumBy(cash, (r) => r.game, amt);
-  if (tourTotal) byGame.push(["Tournaments", tourTotal]);
+  if (tours.length) byGame.push(["Tournaments", tourTotal]);
+  byGame.sort((a, b) => b[1] - a[1]);
   const byLimit = sumBy(cash, (r) => `${r.game}|${Number(r.sb)}|${Number(r.bb)}`, amt);
   const byTable = sumBy(cash, (r) => r.table_no, amt);
   // a series' days together: "Main Event Day 1/B", "Day 1F Turbo", "Final" … are one event
@@ -1288,10 +1298,10 @@ function renderStats() {
   const seriesKey = (n) => series(n).replace(/#\s*\d+/g, " ").replace(/[^a-z0-9]+/gi, " ").trim().toLowerCase();
   const tourName = new Map();
   for (const t of tours) if (!tourName.has(seriesKey(t.name))) tourName.set(seriesKey(t.name), series(t.name));
-  const byTour = sumBy(tours, (t) => seriesKey(t.name), (t) => t.rake);
+  const byTour = sumBy(tours, (t) => seriesKey(t.name), (t) => t.rake - (t.overlay || 0));
   const tourInfo = new Map();
-  for (const t of tours) { const k = seriesKey(t.name); const x = tourInfo.get(k) || { n: 0, e: 0 }; x.n++; x.e += t.added ?? t.entries; tourInfo.set(k, x); }
-  const days = [...perDay.values()].filter((v) => v.cash + v.tour > 0).length;
+  for (const t of tours) { const k = seriesKey(t.name); const x = tourInfo.get(k) || { n: 0, e: 0 }; x.n++; x.e += t.added ?? t.entries; x.o = (x.o || 0) + (t.overlay || 0); x.r = (x.r || 0) + t.rake; tourInfo.set(k, x); }
+  const days = [...perDay.values()].filter((v) => v.cash || v.tour).length;
 
   $app.innerHTML = `
     ${topbar("stats")}
@@ -1304,17 +1314,17 @@ function renderStats() {
     ${!d && !s.err ? `<div class="updated">Loading…</div>` : ""}
     ${owner ? `
     <div class="kpis statsKpis">
-      <div class="kpi pink"><small>Total rake</small><b>${money(cashTotal + tourTotal)}</b><em>${days ? `${days} day${days === 1 ? "" : "s"} · ${money(Math.round((cashTotal + tourTotal) / days))} a day` : "no days yet"}</em></div>
+      <div class="kpi pink"><small>Total${tourOverlay ? " · net" : " rake"}</small><b>${money(cashTotal + tourTotal)}</b><em>${days ? `${days} day${days === 1 ? "" : "s"} · ${money(Math.round((cashTotal + tourTotal) / days))} a day` : "no days yet"}</em></div>
       <div class="kpi blue"><small>Cash games</small><b>${money(cashTotal)}</b><em>${cash.length} table-day${cash.length === 1 ? "" : "s"} entered</em></div>
-      <div class="kpi dark"><small>Tournaments</small><b>${money(tourTotal)}</b><em>${tours.length} tournament${tours.length === 1 ? "" : "s"} · entries × fee</em></div>
+      <div class="kpi dark"><small>Tournaments${tourOverlay ? " · net" : ""}</small><b class="${neg(tourTotal)}">${money(tourTotal)}</b><em>${tourOverlay ? `rake ${money(tourRake)} − overlay ${money(tourOverlay)}` : `${tours.length} tournament${tours.length === 1 ? "" : "s"} · entries × fee`}</em></div>
     </div>` : ""}
     <div class="sgrid">
       <section class="card calCard"><div class="cardHead"><h3>${s.period === "year" ? "Months" : "Days"}</h3><span>${s.period === "year" ? "tap a month to open it" : "tap a day to enter its cash rake"}</span></div>${calendar(s, perDay)}</section>
       ${owner ? `
       <section class="card"><div class="cardHead"><h3>By game</h3><span>cash games and tournaments</span></div>${bars(byGame, gameColor)}</section>
       <section class="card"><div class="cardHead"><h3>By limit</h3><span>cash games</span></div>${bars(byLimit, limitColorKey, limitLabel)}</section>
-      <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>entries × fee · a multi-day event counted once</span></div>
-        ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); return `${x.n > 1 ? x.n + " days · " : ""}${x.e} entries`; })}</section>
+      <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>net: entries × fee, less any overlay · a multi-day event counted once</span></div>
+        ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); return `${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
       <section class="card"><div class="cardHead"><h3>By table</h3><span>cash games</span></div>${bars(byTable, () => "#cfe1f9", (k) => `Table ${k}`)}</section>` : ""}
     </div>
     ${state.rake ? rakeModalHtml() : ""}`;
