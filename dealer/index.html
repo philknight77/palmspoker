@@ -503,8 +503,11 @@ async function load() {
       .select("id, name, status, starts_at, venue_id, levels, level_idx, level_started_at, status_at, entries, players_left, avg_stack, players, seats_per_table")
       .eq("venue_id", VENUE).in("status", ["running", "paused"]),
   ]);
-  state.cash = cash.data || [];
-  state.tours = (tour.data || []).map((r) => {
+  // a failed or slow read keeps the last tables (16.12: the room's internet
+  // stalled and every table showed closed)
+  if (cash.error || tour.error || !cash.data || !tour.data) throw new Error((cash.error || tour.error)?.message || "no data");
+  state.cash = cash.data;
+  state.tours = tour.data.map((r) => {
     let bar = ["#241a55", "#4a3a8a"];
     try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
     return { ...r, bar };
@@ -1034,7 +1037,7 @@ async function start(session) {
         if (state.fresh) { state.fresh = false; await sb.auth.signOut(); return; }
       }
     }
-    if (state.allowed) { await load(); if (state.lockTable) { state.open = state.lockTable; try { await loadTempo(); } catch {} } }
+    if (state.allowed) { try { await load(); } catch {} if (state.lockTable) { state.open = state.lockTable; try { await loadTempo(); } catch {} } }
   } catch (e) {
     // a table token that no longer works (the password was changed): sign in again
     if (state.tableToken && /not signed in/i.test(e.message)) return leaveTable("Please sign in again.");
@@ -1053,9 +1056,11 @@ else sb.auth.getSession().then(({ data }) => start(data.session));
 
 // fresh seats every 3 s (16.12: a move shows in under 10 s; not while a stack is
 // being typed); the level clock ticks every second
+let loading = false;
 setInterval(async () => {
-  if (!state.allowed || state.edit || document.hidden) return;
-  try { await load(); applyHold(); if (!touching) render(); } catch {}
+  if (!state.allowed || state.edit || document.hidden || loading) return;
+  loading = true;
+  try { await load(); applyHold(); if (!touching) render(); } catch {} finally { loading = false; }
 }, 3000);
 let touching = false;
 document.addEventListener("pointerdown", () => { touching = true; }, true);
