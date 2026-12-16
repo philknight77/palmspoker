@@ -500,7 +500,7 @@ async function load() {
   const [cash, tour] = await Promise.all([
     sb.from("cash_tables").select("*").eq("venue_id", VENUE),
     sb.from("tournament_live")
-      .select("id, name, status, starts_at, venue_id, levels, level_idx, level_started_at, status_at, entries, players_left, avg_stack, players")
+      .select("id, name, status, starts_at, venue_id, levels, level_idx, level_started_at, status_at, entries, players_left, avg_stack, players, seats_per_table")
       .eq("venue_id", VENUE).in("status", ["running", "paused"]),
   ]);
   state.cash = cash.data || [];
@@ -603,7 +603,10 @@ function renderTable(no) {
       <div class="sub">${t.players_left} / ${t.entries} players${t.avg_stack ? ` · avg ${num(t.avg_stack)}` : ""}</div>
     </div>`;
     const bySeat = new Map(at.players.map((p) => [Number(p.s), p]));
-    const count = Math.max(9, ...at.players.map((p) => Number(p.s) || 0));
+    // the seats a table has: kHold'em's own (Matrix View), else "8-max" in the
+    // name, else 9 — never fewer than the highest seat taken (Leo, 16.12)
+    const perTable = Number(t.seats_per_table) || Number((/(\d{1,2})\s*-?\s*max/i.exec(t.name) || [])[1]) || 9;
+    const count = Math.max(perTable, ...at.players.map((p) => Number(p.s) || 0));
     // Palms Clock on this table: the felt shows the player on the clock
     const tp = state.tempo && state.tempo.eventId === t.id && state.tempo.table === no ? state.tempo : null;
     const onClock = tp?.enabled && (tp.clock?.state === "running" || tp.clock?.state === "paused") ? Number(tp.clock.seat_no) : null;
