@@ -509,11 +509,14 @@ async function load() {
     try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
     return { ...r, bar };
   });
-  // who has checked in at the tables (only the ones still in their seat)
-  try {
-    const r = await api("POST", { action: "checkins" });
-    state.checkins = new Set((r.checkins || []).map((c) => `${c.event_id}|${c.table_no}|${c.seat_no}`));
-  } catch { state.checkins = state.checkins || new Set(); }
+  // who has checked in at the tables (only the ones still in their seat) — every 10 s is enough
+  if (!state.checkinsAt || Date.now() - state.checkinsAt > 9000) {
+    state.checkinsAt = Date.now();
+    try {
+      const r = await api("POST", { action: "checkins" });
+      state.checkins = new Set((r.checkins || []).map((c) => `${c.event_id}|${c.table_no}|${c.seat_no}`));
+    } catch { state.checkins = state.checkins || new Set(); }
+  }
   state.loadedAt = new Date();
 }
 const isIn = (eventId, table, seat) => !!state.checkins && state.checkins.has(`${eventId}|${table}|${seat}`);
@@ -1045,11 +1048,12 @@ sb.auth.onAuthStateChange((_e, session) => {
 if (state.tableToken) start(TABLE_SESSION);
 else sb.auth.getSession().then(({ data }) => start(data.session));
 
-// fresh data every 10 s (not while a stack is being typed); the level clock ticks every second
+// fresh seats every 3 s (16.12: a move shows in under 10 s; not while a stack is
+// being typed); the level clock ticks every second
 setInterval(async () => {
-  if (!state.allowed || state.edit) return;
-  try { await load(); applyHold(); render(); } catch {}
-}, 10000);
+  if (!state.allowed || state.edit || document.hidden) return;
+  try { await load(); applyHold(); if (!touching) render(); } catch {}
+}, 3000);
 let touching = false;
 document.addEventListener("pointerdown", () => { touching = true; }, true);
 const lift = () => setTimeout(() => { touching = false; }, 60);
