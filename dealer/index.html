@@ -497,8 +497,11 @@ async function tempoAction(body, okMsg) {
 }
 
 async function load() {
+  // the tournaments every 5 s, cash every 15 s (16.12: every tablet every 3 s
+  // was too much for the server and the app stalled)
+  const wantCash = !state.cashAt || Date.now() - state.cashAt > 14000;
   const [cash, tour] = await Promise.all([
-    sb.from("cash_tables").select("*").eq("venue_id", VENUE),
+    wantCash ? sb.from("cash_tables").select("*").eq("venue_id", VENUE) : Promise.resolve({ data: state.cash, error: null }),
     sb.from("tournament_live")
       .select("id, name, status, starts_at, venue_id, levels, level_idx, level_started_at, status_at, entries, players_left, avg_stack, players, seats_per_table")
       .eq("venue_id", VENUE).in("status", ["running", "paused"]),
@@ -506,6 +509,7 @@ async function load() {
   // a failed or slow read keeps the last tables (16.12: the room's internet
   // stalled and every table showed closed)
   if (cash.error || tour.error || !cash.data || !tour.data) throw new Error((cash.error || tour.error)?.message || "no data");
+  if (wantCash) state.cashAt = Date.now();
   state.cash = cash.data;
   state.tours = tour.data.map((r) => {
     let bar = ["#241a55", "#4a3a8a"];
@@ -1054,21 +1058,28 @@ sb.auth.onAuthStateChange((_e, session) => {
 if (state.tableToken) start(TABLE_SESSION);
 else sb.auth.getSession().then(({ data }) => start(data.session));
 
-// fresh seats every 3 s (16.12: a move shows in under 10 s; not while a stack is
+// fresh seats every 5 s (16.12: a move shows in about 10 s; not while a stack is
 // being typed); the level clock ticks every second
 let loading = false;
 setInterval(async () => {
   if (!state.allowed || state.edit || document.hidden || loading) return;
   loading = true;
   try { await load(); applyHold(); if (!touching) render(); } catch {} finally { loading = false; }
-}, 3000);
+}, 5000);
 let touching = false;
 document.addEventListener("pointerdown", () => { touching = true; }, true);
 const lift = () => setTimeout(() => { touching = false; }, 60);
 document.addEventListener("pointerup", lift, true);
 document.addEventListener("pointercancel", lift, true);
 setInterval(() => { if (!touching && state.allowed && state.open != null && !state.edit && !state.dealerMenu) render(); }, 1000);
-setInterval(async () => { if (state.allowed && state.open != null && !state.edit) { try { await loadTempo(); } catch {} } }, 2000);
+// the shot clock every 2 s while it is on at this table, else every 10 s (16.12: load)
+setInterval(async () => {
+  if (!state.allowed || state.open == null || state.edit || document.hidden) return;
+  const on = !!(state.tempo?.enabled || state.tempo?.tableOn || state.tempo?.tournamentOn) || ["running", "paused"].includes(state.tempo?.clock?.state);
+  if (!on && state.tempoAt && Date.now() - state.tempoAt < 10000) return;
+  state.tempoAt = Date.now();
+  try { await loadTempo(); } catch {}
+}, 2000);
 setInterval(paintClock, 200);
 </script>
 </body>
