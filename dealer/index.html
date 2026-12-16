@@ -61,12 +61,14 @@
   .felt { position: absolute; inset: calc(9% + 14px) calc(8% + 14px); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12%; color: #fff; }
   .felt .tno { font-size: clamp(30px, 5.6vw, 66px); font-weight: 900; letter-spacing: 5px; opacity: .95; line-height: 1.05; text-shadow: 0 2px 6px rgba(0,0,0,.35); }
   /* with the clock running the table number stays on top, the count in the very middle (Leo, 4.12) */
-  .felt.clocking .tno { position: absolute; top: 4%; left: 0; right: 0; font-size: clamp(14px, 1.8vw, 22px); letter-spacing: 3px; opacity: .75; }
+  /* (16.12: seat 5 now sits over the top of the felt — the table number goes to the side, with the blinds) */
+  .felt.clocking .tno { display: none; }
   .felt .tname { font-size: clamp(16px, 2.6vw, 28px); font-weight: 800; line-height: 1.15; margin-top: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .felt .lvl { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 700; opacity: .9; }
   .felt .blinds { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: .5px; text-shadow: 0 2px 4px rgba(0,0,0,.4); }
   .felt .sub { margin-top: 6px; font-size: clamp(11px, 1.4vw, 14px); opacity: .85; }
-  .dealerTag { position: absolute; left: 50%; top: 9%; transform: translate(-50%, -50%); background: #fff; color: var(--ink); border-radius: 999px; padding: 4px 14px; font-weight: 900; font-size: 12px; letter-spacing: 1px; }
+  /* the dealer sits at the bottom, as the tablet sees the table (Leo, 16.12) */
+  .dealerTag { position: absolute; left: 50%; top: 91%; transform: translate(-50%, -50%); background: #fff; color: var(--ink); border-radius: 999px; padding: 4px 14px; font-weight: 900; font-size: 12px; letter-spacing: 1px; }
   .seat { position: absolute; transform: translate(-50%, -50%); width: clamp(96px, 15%, 170px); background: rgba(20,20,26,.95); border: 1.5px solid #3a3a44; border-radius: 16px; padding: 8px 10px; text-align: center; box-shadow: 0 8px 18px rgba(0,0,0,.45); }
   .seat.empty { opacity: .45; border-style: dashed; }
   .seat .sno { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); background: var(--gold); color: var(--ink); border-radius: 999px; font-size: 11px; font-weight: 900; padding: 1px 8px; }
@@ -202,6 +204,12 @@
   /* the clock fills the felt (Leo, 4.12) */
   .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(140px, 29vw, 380px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
   .clockNum.paused { color: #9be7ff; }
+  /* with the shot clock on, the blinds and the level time sit at the sides (Leo, 16.12) */
+  .sideInfo { position: absolute; top: 40%; z-index: 3; transform: translate(-50%, -50%); text-align: center; color: #fff; pointer-events: none;
+    text-shadow: 0 2px 4px rgba(0,0,0,.5); }
+  .sideInfo .k { font-size: clamp(11px, 1.4vw, 15px); font-weight: 800; letter-spacing: 2px; opacity: .8; }
+  .sideInfo .v { font-size: clamp(18px, 2.5vw, 30px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .sideInfo .s { font-size: clamp(11px, 1.3vw, 14px); font-weight: 700; opacity: .8; white-space: nowrap; }
   .clockNum.warn { color: #ff6600; }
   .clockNum.bank { color: #ff073a; }
   .clockNum.grace { color: rgba(255,255,255,.35); text-shadow: none; }
@@ -218,7 +226,7 @@
     .tableView { aspect-ratio: 1 / 1.25; }
     .rail { inset: 10% 14%; }
     .felt { inset: calc(10% + 12px) calc(14% + 12px); padding: 0 8%; }
-    .dealerTag { top: 10%; }
+    .dealerTag { top: 90%; }
     .seat { width: 31%; padding: 6px 6px; }
   }
 </style>
@@ -542,6 +550,7 @@ function levelNow(t) {
   const leftMs = Number.isFinite(start) && lvl ? Math.max(0, start + lvl.minutes * 60000 - Date.now()) : null;
   return { lvl, no, next, leftMs };
 }
+const sbbb = (l) => (l ? `${num(l.sb)}/${num(l.bb)}` : "—");
 const blindsText = (l) => (l ? [l.sb, l.bb, ...(l.ante ? [l.ante] : [])].map(num).join("/") : "");
 const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
@@ -600,7 +609,9 @@ function renderTable(no) {
       felt = `<div class="felt clocking" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
         <div class="tno">TABLE ${no}</div>
         <div class="clockFace"><div class="clockNum" id="clockNum">·</div></div>
-        <div class="clockSub" id="clockSub"></div><button class="bankBtn" id="bankBtn">⏳ TIME BANK</button><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div></div>`;
+        <div class="clockSub" id="clockSub"></div><button class="bankBtn" id="bankBtn">⏳ TIME BANK</button><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div></div>
+        <div class="sideInfo" style="left:27%"><div class="k">TABLE ${no} · ${lvl?.isBreak ? "BREAK" : `LEVEL ${lvlNo}`}</div><div class="v">${sbbb(lvl?.isBreak ? next : lvl)}</div><div class="s">${(lvl?.isBreak ? next : lvl)?.ante ? "ante " + num((lvl?.isBreak ? next : lvl).ante) : ""}</div></div>
+        <div class="sideInfo" style="left:73%"><div class="k">${t.status === "paused" ? "PAUSED" : "LEVEL ENDS"}</div><div class="v">${leftMs != null ? mmss(leftMs) : "—"}</div><div class="s">${next && !lvl?.isBreak ? "next " + sbbb(next) : ""}</div></div>`;
     }
     seatsHtml = seatRing(count, (s) => {
       const p = bySeat.get(s);
@@ -933,8 +944,9 @@ function playIntro(text) {
 function seatRing(count, seatOf) {
   const out = [];
   for (let s = 1; s <= count; s++) {
-    // the dealer sits at the top (−90°); the seats share the rest of the ring
-    const a = (-90 + (360 / (count + 1)) * s) * (Math.PI / 180);
+    // the dealer sits at the bottom (90°), as he sees the table (Leo, 16.12):
+    // seat 1 on his left, then round the table clockwise
+    const a = (90 + (360 / (count + 1)) * s) * (Math.PI / 180);
     // the seats stay on the screen: a narrower ring where they take more width
     const x = 50 + (innerWidth <= 640 ? 34 : 42) * Math.cos(a);
     const y = 50 + 44 * Math.sin(a);
