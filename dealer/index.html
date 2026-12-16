@@ -1072,14 +1072,32 @@ const lift = () => setTimeout(() => { touching = false; }, 60);
 document.addEventListener("pointerup", lift, true);
 document.addEventListener("pointercancel", lift, true);
 setInterval(() => { if (!touching && state.allowed && state.open != null && !state.edit && !state.dealerMenu) render(); }, 1000);
-// the shot clock every 2 s while it is on at this table, else every 10 s (16.12: load)
+// The shot clock is run from this tablet (its taps show at once and the answer
+// brings the exact figures), so the re-read only picks up the banks and the
+// floor's switch: every 5 s while a player is on the clock, else every 15 s
+// (16.12: the tablets' polling stalled the server).
 setInterval(async () => {
   if (!state.allowed || state.open == null || state.edit || document.hidden) return;
-  const on = !!(state.tempo?.enabled || state.tempo?.tableOn || state.tempo?.tournamentOn) || ["running", "paused"].includes(state.tempo?.clock?.state);
-  if (!on && state.tempoAt && Date.now() - state.tempoAt < 10000) return;
+  const live = ["running", "paused"].includes(state.tempo?.clock?.state);
+  if (state.tempoAt && Date.now() - state.tempoAt < (live ? 5000 : 15000)) return;
   state.tempoAt = Date.now();
   try { await loadTempo(); } catch {}
-}, 2000);
+}, 1000);
+
+// A new version of this page loads by itself (16.12: no walking round the
+// tablets): every 3 min the page is read again, and when its BUILD differs the
+// tablet reloads — not while a stack is typed or a player is on the clock.
+const BUILD = "2026-12-16c";
+setInterval(async () => {
+  if (document.hidden) return;
+  try {
+    const html = await (await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" })).text();
+    const b = (/const BUILD = "([^"]+)"/.exec(html) || [])[1];
+    if (!b || b === BUILD) return;
+    if (state.edit || ["running", "paused"].includes(state.tempo?.clock?.state)) return;
+    location.reload();
+  } catch {}
+}, 180000);
 setInterval(paintClock, 200);
 </script>
 </body>
