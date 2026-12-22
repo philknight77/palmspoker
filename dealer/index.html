@@ -8,7 +8,9 @@
 <link rel="icon" type="image/png" href="../floor/favicon.png" />
 <link rel="apple-touch-icon" href="../floor/logo.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Jost:wght@300;400&display=swap" />
+<!-- the sign-in and the Welcome screen run the start page's chip scene (../home/scene.js), which needs three.js -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <link rel="stylesheet" href="https://fonts.cdnfonts.com/css/digital-7-mono" />
 <!--
   Palms Poker · dealer panel (Leo, 2.12) — first step: the room's tables, and a
@@ -21,7 +23,7 @@
 <style>
   :root {
     --bg: #0e0e10; --panel: #17171a; --card: #1e1e22; --card2: #27272c; --border: rgba(255,255,255,.07);
-    --text: #f4f4f5; --sec: #a1a1aa; --muted: #6b6b75; --ink: #121215; --pink: #f5c2e7; --gold: #f2c14e;
+    --text: #f4f4f5; --sec: #a1a1aa; --muted: #6b6b75; --ink: #121215; --pink: #e9c776; --gold: #f2c14e; /* (22.12) the accent is gold now, like the start page */
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; overflow-x: hidden; background: var(--bg); color: var(--text);
@@ -77,6 +79,22 @@
   .seat .sbb { font-size: 11px; color: var(--sec); font-weight: 700; }
   .cashInfo { text-align: center; margin-top: 20px; color: var(--sec); }
 
+  /* (22.12) the sign-in screens look like the start page's: near black, the chip turning blurred
+     behind, a glass card, thin wide caps, a gold button */
+  html.gate, body.gate { background: #030306; }
+  #gateScene { position: fixed; inset: 0; width: 100%; height: 100%; display: none; filter: blur(9px) brightness(.45); z-index: 0; pointer-events: none; }
+  body.gate #gateScene { display: block; }
+  body.gate #app { position: relative; z-index: 1; }
+  body.gate .login { background: rgba(16, 15, 22, .78); border-color: rgba(233, 199, 118, .2); border-radius: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.6);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); margin-top: 16vh; }
+  body.gate3d .login img { display: none; }
+  .login h2 { font: 300 22px Jost, system-ui, sans-serif !important; letter-spacing: .3em; text-transform: uppercase; text-align: center; }
+  .login h2 span { font-weight: 300; }
+  .login p { text-align: center; }
+  .login .linkBtn { color: rgba(233, 199, 118, .85); font-weight: 500; }
+  .login .btn.main { background: linear-gradient(100deg, #b8892f, #e9c776 55%, #c9963c); border: 0; color: #1b1408; font-weight: 600; letter-spacing: .04em; }
+  .login input:focus, .login select:focus { outline: none; border-color: rgba(233, 199, 118, .6); }
+  .login select.tableIn { font-family: Jost, system-ui, sans-serif; font-weight: 400; letter-spacing: .12em; }
   .login { max-width: 380px; margin: 12vh auto 0; background: var(--card); border: 1px solid var(--border); border-radius: 26px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
   .login img { width: 92px; height: 92px; align-self: center; }
   .login h2 { margin: 0; font-size: 22px; }
@@ -121,11 +139,18 @@
   .intro.out { opacity: 0; }
   .intro img { width: min(200px, 46vw); animation: introLogo .9s cubic-bezier(.2,.8,.2,1) both; }
   @keyframes introLogo { from { opacity: 0; transform: scale(.7) rotate(-20deg); } to { opacity: 1; transform: none; } }
+  .intro.s3d { background: #030306; }
+  .intro.s3d::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 100% at 50% 50%, rgba(0,0,0,0) 45%, rgba(0,0,0,.85) 100%); }
+  .introScene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .intro.s3d img { display: none; }
+  .intro.s3d .t { position: relative; z-index: 1; font: 300 clamp(26px, 5.6vw, 70px) Jost, system-ui, sans-serif; letter-spacing: .22em; margin-right: -.22em; text-transform: uppercase;
+    transform: translateY(4vh); color: #efe6d2; text-shadow: 0 0 28px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.8), 0 2px 3px rgba(0,0,0,.9); }
+  .intro.s3d .t b { font-weight: 300; color: #e9c776; }
   .intro .t { font-size: clamp(24px, 4.2vw, 44px); font-weight: 800; min-height: 1.3em; text-align: center; padding: 0 16px; }
 
   /* who is dealing: one tap to change at the table (Leo, 4.12) */
   .dealerPick { position: relative; }
-  .dealerBtn { border: 1.5px solid var(--pink); background: rgba(245,194,231,.12); color: var(--text); border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 800; cursor: pointer; white-space: nowrap; }
+  .dealerBtn { border: 1.5px solid var(--pink); background: rgba(233,199,118,.12); color: var(--text); border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 800; cursor: pointer; white-space: nowrap; }
   .dealerBtn small { color: var(--sec); font-weight: 700; margin-right: 4px; }
   .dealerMenu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
   .dealerMenu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 700; font-size: 16px; padding: 12px 14px; border-radius: 10px; cursor: pointer; }
@@ -938,17 +963,51 @@ function renderFirstPassword() {
   };
 }
 
+// (22.12) the start page's chip, behind the sign-in screens (blurred) and the Welcome screen.
+// Without WebGL or offline nothing changes: the logo stays on the card.
+const chipScene = () => import("../home/scene.js").then((m) => m.chipScene).catch(() => null);
+let gate = null;
+async function syncGate() {
+  const on = !!$app.querySelector(".login");
+  document.body.classList.toggle("gate", on);
+  document.documentElement.classList.toggle("gate", on);
+  if (on && !gate) {
+    gate = "loading";
+    let c = document.getElementById("gateScene");
+    if (!c) { c = document.createElement("canvas"); c.id = "gateScene"; c.setAttribute("aria-hidden", "true"); document.body.prepend(c); }
+    const make = await chipScene();
+    gate = (make && document.body.classList.contains("gate") && make(c)) || null;
+    document.body.classList.toggle("gate3d", !!gate);
+  } else if (!on && gate && gate !== "loading") {
+    gate.stop(); gate = null;
+    document.body.classList.remove("gate3d");
+  }
+}
+
 function playIntro(text) {
   return new Promise((done) => {
     const el = document.createElement("div");
     el.className = "intro";
-    el.innerHTML = `<img src="../floor/logo.png" alt="" /><div class="t"></div>`;
+    el.innerHTML = `<canvas class="introScene" aria-hidden="true"></canvas><img src="../floor/logo.png" alt="" /><div class="t"></div>`;
     document.body.appendChild(el);
     const t = el.querySelector(".t");
-    let i = 0;
-    const finish = () => { el.classList.add("out"); setTimeout(() => { el.remove(); done(); }, 450); };
-    const type = () => { t.textContent = text.slice(0, ++i); if (i < text.length) setTimeout(type, 75); else setTimeout(finish, 1000); };
-    setTimeout(type, 900);
+    let scene = null;
+    chipScene().then((make) => {
+      if (make && el.isConnected) scene = make(el.querySelector(".introScene"));
+      if (scene) el.classList.add("s3d");
+    });
+    let i = 0, over = false;
+    const finish = () => {
+      if (over) return; over = true;
+      scene?.dive();
+      el.classList.add("out");
+      setTimeout(() => { scene?.stop(); el.remove(); done(); }, 450);
+    };
+    // the first word plain, the rest (the name) in gold
+    const sp = text.indexOf(" ");
+    const show = (n) => { const x = text.slice(0, n); t.innerHTML = sp < 0 || n <= sp ? esc(x) : esc(x.slice(0, sp + 1)) + "<b>" + esc(x.slice(sp + 1)) + "</b>"; };
+    const type = () => { show(++i); if (i < text.length) setTimeout(type, text[i - 1] === " " ? 140 : 75); else setTimeout(finish, 2200); };
+    setTimeout(type, 1300);
     el.onclick = finish;
   });
 }
@@ -998,6 +1057,10 @@ function renderPickTable() {
 }
 
 function render() {
+  renderScreen();
+  syncGate();
+}
+function renderScreen() {
   if (!state.session) return renderLogin();
   if (!state.allowed) {
     $app.innerHTML = `<div class="login"><img src="../floor/logo.png" alt="" /><h2>No access</h2><p>${esc(nameOf(state.session.user.email))} is not a dealer here. Ask the floor to add this account.</p><button class="btn" id="out">Sign out</button></div>`;
