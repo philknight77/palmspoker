@@ -1360,6 +1360,30 @@ function renderStats() {
   for (const t of tours) { const k = seriesKey(t.name); if (!firstDay.has(k) || t.day < firstDay.get(k)) firstDay.set(k, t.day); }
   byTour.sort((a, b) => String(firstDay.get(a[0])).localeCompare(String(firstDay.get(b[0]))) || String(a[0]).localeCompare(String(b[0])));
   const days = [...perDay.values()].filter((v) => v.cash || v.tour).length;
+  // strong and weak days (Leo, 22.12): the cash games only — how many tables played and
+  // their rake; no draws and no tournaments in it, so the days compare cleanly
+  const cashDay = new Map();
+  for (const r of cash) { const v = cashDay.get(r.day) || { rake: 0, tables: new Set() }; v.rake += amt(r); v.tables.add(r.table_no); cashDay.set(r.day, v); }
+  const dayList = [...cashDay].map(([d, v]) => ({ d, n: v.rake, t: v.tables.size }));
+  const WD = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const wdOf = (d) => (new Date(d + "T12:00:00Z").getUTCDay() + 6) % 7;
+  const wdInfo = WD.map(() => ({ k: 0, n: 0, t: 0 }));
+  for (const x of dayList) { const w = wdInfo[wdOf(x.d)]; w.k++; w.n += x.n; w.t += x.t; }
+  const byWeekday = wdInfo.map((w, i) => [i, w.k ? Math.round(w.n / w.k) : 0]).filter(([i]) => wdInfo[i].k);
+  const wdVals = byWeekday.map((x) => x[1]);
+  const wdBest = Math.max(...wdVals), wdWorst = Math.min(...wdVals);
+  const tablesTxt = (t) => `${Number.isInteger(t) ? t : t.toFixed(1)} table${t === 1 ? "" : "s"}`;
+  const wdNote = (i) => {
+    const w = wdInfo[i];
+    const v = Math.round(w.n / w.k);
+    return `${byWeekday.length > 1 && v === wdBest ? "▲ strongest · " : byWeekday.length > 1 && v === wdWorst ? "▼ weakest · " : ""}${w.k} day${w.k === 1 ? "" : "s"} · ${tablesTxt(Math.round((w.t / w.k) * 10) / 10)} a day · ${money(Math.round(w.n / w.t))} a table · in all ${money(w.n)}`;
+  };
+  const ranked = [...dayList].sort((a, b) => b.n - a.n);
+  const dayLabel = (d) => new Date(d + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const dayNote = (x) => `${tablesTxt(x.t)} · ${money(Math.round(x.n / x.t))} a table`;
+  const topN = Math.min(5, Math.ceil(ranked.length / 2));
+  const best = ranked.slice(0, topN), worst = ranked.slice(-Math.min(5, ranked.length - topN)).reverse();
+  const dayInfo = new Map(dayList.map((x) => [x.d, x]));
 
   $app.innerHTML = `
     ${topbar("stats")}
@@ -1384,6 +1408,10 @@ function renderStats() {
       <section class="card"><div class="cardHead"><h3>By limit</h3><span>cash games</span></div>${bars(byLimit, limitColorKey, limitLabel)}</section>
       <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>by date · net: entries × fee, less any overlay · a multi-day event counted once</span></div>
         ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); const d0 = firstDay.get(k); return `${d0 ? new Date(d0 + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " · " : ""}${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
+      <section class="card"><div class="cardHead"><h3>By weekday</h3><span>cash games · rake a day on average</span></div>${bars(byWeekday, (i) => (byWeekday.length > 1 && byWeekday.find((x) => x[0] === i)[1] === wdBest ? "#3df0ae" : byWeekday.length > 1 && byWeekday.find((x) => x[0] === i)[1] === wdWorst ? "#ff7b45" : "#dcd4ff"), (i) => WD[i], wdNote)}</section>
+      <section class="card"><div class="cardHead"><h3>Best and worst days</h3><span>cash games · rake and tables</span></div>
+        ${ranked.length ? `<div class="hint" style="margin:2px 0 4px">Best</div>${bars(best.map((x) => [x.d, x.n]), () => "#3df0ae", dayLabel, (d) => dayNote(dayInfo.get(d)))}
+        ${worst.length ? `<div class="hint" style="margin:10px 0 4px">Weakest</div>${bars(worst.map((x) => [x.d, x.n]), () => "#ff7b45", dayLabel, (d) => dayNote(dayInfo.get(d)))}` : ""}` : `<div class="empty">Nothing in this period yet.</div>`}</section>
       <section class="card"><div class="cardHead"><h3>By table</h3><span>cash games</span></div>${bars(byTable, () => "#cfe1f9", (k) => `Table ${k}`)}</section>
       <section class="card"><div class="cardHead"><h3>Expenses</h3><span>the draws by day: tombola and the Poker Game Jackpot · see Draws</span></div>${expDays.size ? `<div class="blist">${[...expDays].sort((a, b) => a[0].localeCompare(b[0])).map(([day, x]) => `<div class="brow"><div class="bl"><i class="gdot" style="background:var(--danger)"></i>${esc(new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}<em>${[x.t ? `tombola ${money(x.t)}` : "", x.j ? `jackpot ${money(x.j)}` : ""].filter(Boolean).join(" · ")}</em><span class="neg">−${money(x.t + x.j)}</span></div></div>`).join("")}</div>` : `<div class="empty">No draws in this period.</div>`}</section>` : ""}
     </div>
