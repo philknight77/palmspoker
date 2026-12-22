@@ -1372,10 +1372,10 @@ function renderStats() {
     ${!d && !s.err ? `<div class="updated">Loading…</div>` : ""}
     ${owner ? `
     <div class="kpis statsKpis statsKpis4">
-      <div class="kpi pink"><small>Total${tourOverlay ? " · net" : " rake"}</small><b>${money(cashTotal + tourTotal)}</b><em>${days ? `${days} day${days === 1 ? "" : "s"} · ${money(Math.round((cashTotal + tourTotal) / days))} a day` : "no days yet"}</em></div>
+      <div class="kpi pink"><small>Total${tourOverlay || expTotal ? " · net" : " rake"}</small><b class="${neg(cashTotal + tourTotal - expTotal)}">${money(cashTotal + tourTotal - expTotal)}</b><em>${expTotal ? `rake ${money(cashTotal + tourTotal)} − draws ${money(expTotal)}` : ""}${expTotal && days ? " · " : ""}${days ? `${days} day${days === 1 ? "" : "s"} · ${money(Math.round((cashTotal + tourTotal - expTotal) / days))} a day` : expTotal ? "" : "no days yet"}</em></div>
       <div class="kpi blue"><small>Cash games</small><b>${money(cashTotal)}</b><em>${cash.length} table-day${cash.length === 1 ? "" : "s"} entered</em></div>
       <div class="kpi dark"><small>Tournaments${tourOverlay ? " · net" : ""}</small><b class="${neg(tourTotal)}">${money(tourTotal)}</b><em>${tourOverlay ? `rake ${money(tourRake)} − overlay ${money(tourOverlay)}` : `${tours.length} tournament${tours.length === 1 ? "" : "s"} · entries × fee`}</em></div>
-      <div class="kpi dark expKpi"><small style="color:var(--danger)">Expenses · draws</small><b class="${expTotal ? "neg" : ""}">${expTotal ? "−" + money(expTotal) : money(0)}</b><em>${expTotal ? `tombola ${money(tombTotal)} · jackpot ${money(pgjTotal)} · after them ${money(cashTotal + tourTotal - expTotal)}` : "no draws in this period"}</em></div>
+      <div class="kpi dark expKpi"><small style="color:var(--danger)">Expenses · draws</small><b class="${expTotal ? "neg" : ""}">${expTotal ? "−" + money(expTotal) : money(0)}</b><em>${expTotal ? `tombola ${money(tombTotal)} · jackpot ${money(pgjTotal)} · taken off the total` : "no draws in this period"}</em></div>
     </div>` : ""}
     <div class="sgrid">
       <section class="card calCard"><div class="cardHead"><h3>${s.period === "year" ? "Months" : "Days"}</h3><span>${s.period === "year" ? "tap a month to open it" : "tap a day to enter its cash rake"}</span></div>${calendar(s, perDay)}</section>
