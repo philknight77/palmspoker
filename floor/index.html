@@ -8,7 +8,7 @@
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="apple-touch-icon" href="logo.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Cinzel:wght@500;700&display=swap" />
 <!--
   Palms Poker · floor panel for the cash games (Leo, 23.11) — the web twin of
   the app's "⚙ Floor panel": open and close tables, players per table, limits.
@@ -156,6 +156,31 @@
   .err { color: var(--danger); font-size: 13px; }
   .hint { color: var(--muted); font-size: 12px; }
 
+  /* the sign-in page's hero (Leo, 22.12): our chip turning in 3D with gold rings around it
+     and gold dust, "PALMS POKER" beside it (after the Palms World intro) — the canvas is
+     drawn by the module at the end; without WebGL the page stays as it was */
+  #hero { position: fixed; inset: 0; width: 100%; height: 100%; display: none; z-index: 0; }
+  body.onLogin #hero { display: block; }
+  body.onLogin #app { position: relative; z-index: 1; }
+  body.onLogin { background: radial-gradient(120% 90% at 50% 30%, #1a1712 0%, #0c0b0a 55%, #050505 100%); }
+  .heroWrap { display: flex; flex-direction: column; align-items: center; gap: 18px; padding-bottom: 40px; }
+  .heroSide { display: none; flex-direction: column; align-items: center; }
+  body.hero3d .heroSide { display: flex; }
+  body.hero3d .login .logo { display: none; }
+  #heroSpot { width: min(60vw, 34vh, 340px); aspect-ratio: 1; margin-top: 3vh; }
+  .heroTitle { display: flex; flex-direction: column; align-items: center; margin-top: 2vh; font-family: Cinzel, "Trajan Pro", Georgia, serif; line-height: 1; opacity: 0; animation: heroIn 1.4s .9s ease-out forwards; }
+  .heroTitle .hp { font-size: clamp(40px, 7vw, 76px); font-weight: 700; letter-spacing: .04em; }
+  .heroTitle .hk { font-size: clamp(14px, 2vw, 21px); font-weight: 500; letter-spacing: .62em; margin: 10px 0 0 .62em; }
+  .heroTitle span { background: linear-gradient(100deg, #8a6420 0%, #e9c776 22%, #fff3c8 32%, #c9963c 44%, #f2d48a 60%, #9b7228 78%, #e6c171 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: heroShine 6s 2.2s ease-in-out infinite; filter: drop-shadow(0 2px 14px rgba(0,0,0,.6)); }
+  @keyframes heroShine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0% 0; } }
+  @keyframes heroIn { from { opacity: 0; transform: translateY(10px); letter-spacing: .2em; } to { opacity: 1; transform: none; } }
+  body.hero3d .login { margin-top: 1vh; background: rgba(22, 20, 17, .72); backdrop-filter: blur(10px); border-color: rgba(233, 199, 118, .18); opacity: 0; animation: heroIn 1s 1.5s ease-out forwards; }
+  @media (min-width: 980px) and (min-aspect-ratio: 4/3) {
+    .heroWrap { flex-direction: row; justify-content: center; gap: 6vw; min-height: 100vh; padding: 0 4vw; }
+    #heroSpot { width: min(34vw, 52vh, 480px); margin-top: 0; }
+    body.hero3d .login { margin-top: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .heroTitle, body.hero3d .login { animation: none; opacity: 1; } .heroTitle span { animation: none; } }
   /* sign in */
   .login { max-width: 380px; margin: 12vh auto 0; background: var(--card); border: 1px solid var(--border); border-radius: 26px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
   .login .logo { width: 92px; height: 92px; align-self: center; margin-bottom: 4px; }
@@ -385,6 +410,7 @@
 </style>
 </head>
 <body>
+<canvas id="hero" aria-hidden="true"></canvas>
 <div class="wrap" id="app"></div>
 <div class="toast" id="toast"></div>
 
@@ -522,6 +548,7 @@ async function act(fn, okMsg) {
 function renderLogin() {
   if (state.login === "password") {
     $app.innerHTML = `
+      <div class="heroWrap"><div class="heroSide"><div id="heroSpot"></div><div class="heroTitle"><span class="hp">PALMS</span><span class="hk">POKER</span></div></div>
       <div class="login">
       <img class="logo" src="logo.png" alt="Palms Poker" />
         <h2>Palms <span style="color:var(--goldText)">Floor</span></h2>
@@ -531,7 +558,7 @@ function renderLogin() {
         <button class="btn gold" id="go">Sign in</button>
         <button class="link" id="byCode">Sign in with an email code instead</button>
         <div class="err">${esc(state.err)}</div>
-      </div>`;
+      </div></div>`;
     const user = document.getElementById("user"), pass = document.getElementById("pass"), go = document.getElementById("go");
     user.focus();
     [user, pass].forEach((i) => i.addEventListener("keydown", (e) => e.key === "Enter" && go.click()));
@@ -548,6 +575,7 @@ function renderLogin() {
   }
   const code = state.step === "code";
   $app.innerHTML = `
+    <div class="heroWrap"><div class="heroSide"><div id="heroSpot"></div><div class="heroTitle"><span class="hp">PALMS</span><span class="hk">POKER</span></div></div>
     <div class="login">
       <img class="logo" src="logo.png" alt="Palms Poker" />
       <h2>Palms <span style="color:var(--goldText)">Floor</span></h2>
@@ -560,7 +588,7 @@ function renderLogin() {
            <button class="btn gold" id="go">Send code</button>`}
       <button class="link" id="byPass">Sign in with card number and password</button>
       <div class="err">${esc(state.err)}</div>
-    </div>`;
+    </div></div>`;
   const go = document.getElementById("go");
   const input = document.getElementById(code ? "code" : "email");
   input.focus();
@@ -1876,7 +1904,10 @@ function bindDrawDay() {
 
 function render() {
   $app.classList.remove("fit"); // only the tables page fills the screen
-  if (!state.session) return renderLogin();
+  // the 3D hero runs only while the sign-in page is up
+  document.body.classList.toggle("onLogin", !state.session);
+  if (state.session) window.heroStop?.();
+  if (!state.session) { renderLogin(); window.heroStart?.(); return; }
   if (!state.venue) return renderNoAccess();
   if (state.mustChange) return renderFirstPassword();
   if (state.view === "staff" && state.owner) return renderStaff();
@@ -1954,6 +1985,160 @@ setInterval(async () => {
   if (!state.venue || state.view !== "cash" || state.busy || state.modal || state.limitForm || document.activeElement?.tagName === "INPUT") return;
   try { await loadTables(); render(); } catch {}
 }, 10000);
+</script>
+
+<!-- The sign-in hero (Leo, 22.12): three.js from the CDN; if it cannot load or WebGL is off,
+     body never gets "hero3d" and the sign-in page shows the flat logo as before. -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const canvas = document.getElementById("hero");
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+} catch { renderer = null; }
+if (renderer) {
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+  camera.position.set(0, 0, 10);
+  const key = new THREE.DirectionalLight(0xfff1d6, 2.2); key.position.set(3, 4, 6); scene.add(key);
+  const rim = new THREE.DirectionalLight(0xe9c776, 1.6); rim.position.set(-5, -2, -3); scene.add(rim);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+
+  // ── the chip: our logo on both faces, a striped gold/navy edge ──
+  const GOLD = "#e3a832", NAVY = "#25206b";
+  const face = new THREE.TextureLoader().load("chip.png");
+  face.colorSpace = THREE.SRGBColorSpace; face.anisotropy = 8;
+  // the cylinder's cap UVs lie a quarter turn off: turn the logo upright
+  face.center.set(0.5, 0.5); face.rotation = Math.PI / 2;
+  const back = face.clone(); back.wrapS = THREE.RepeatWrapping; back.repeat.x = -1; back.rotation = -Math.PI / 2; back.needsUpdate = true;
+  const edgeC = document.createElement("canvas"); edgeC.width = 1024; edgeC.height = 64;
+  const ex = edgeC.getContext("2d"); ex.fillStyle = GOLD; ex.fillRect(0, 0, 1024, 64);
+  for (let i = 0; i < 8; i++) { ex.fillStyle = NAVY; ex.fillRect(i * 128 + 40, 0, 48, 64); }
+  ex.fillStyle = "rgba(0,0,0,.25)"; ex.fillRect(0, 0, 1024, 5); ex.fillRect(0, 59, 1024, 5);
+  const edge = new THREE.CanvasTexture(edgeC); edge.colorSpace = THREE.SRGBColorSpace;
+  const geo = new THREE.CylinderGeometry(1, 1, 0.17, 128, 1);
+  geo.rotateX(Math.PI / 2); // faces toward the camera
+  const chip = new THREE.Mesh(geo, [
+    new THREE.MeshStandardMaterial({ map: edge, metalness: 0.35, roughness: 0.38 }),
+    new THREE.MeshStandardMaterial({ map: face, metalness: 0.12, roughness: 0.32, envMapIntensity: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: back, metalness: 0.12, roughness: 0.32, envMapIntensity: 0.9 }),
+  ]);
+  // a thin gold lip around each face, like a minted chip
+  const lipM = new THREE.MeshStandardMaterial({ color: 0xd9a63c, metalness: 1, roughness: 0.22 });
+  for (const z of [0.086, -0.086]) { const lip = new THREE.Mesh(new THREE.TorusGeometry(1, 0.018, 12, 160), lipM); lip.position.z = z; chip.add(lip); }
+  const chipBox = new THREE.Group(); chipBox.add(chip);
+
+  // ── the orrery: gold rings turning around the chip, each with a bead riding on it ──
+  const ringM = new THREE.MeshStandardMaterial({ color: 0xd6a548, metalness: 1, roughness: 0.2 });
+  const beadMs = [0xf2d48a, 0x3b3596, 0xb8292f, 0xf2d48a].map((c, i) => new THREE.MeshStandardMaterial({ color: c, metalness: i === 0 || i === 3 ? 1 : 0.3, roughness: 0.2 }));
+  const rings = [
+    { r: 1.42, tilt: [1.25, 0, 0.2], speed: 0.35 },
+    { r: 1.58, tilt: [0.4, 0.9, 0], speed: -0.27 },
+    { r: 1.74, tilt: [-0.7, -0.5, 0.6], speed: 0.2 },
+    { r: 1.9, tilt: [1.0, -1.1, -0.3], speed: -0.15 },
+  ].map((o, i) => {
+    const g = new THREE.Group(); g.rotation.set(...o.tilt);
+    const spin = new THREE.Group(); g.add(spin);
+    spin.add(new THREE.Mesh(new THREE.TorusGeometry(o.r, 0.011, 10, 220), ringM));
+    // little ticks along the ring, like an armillary scale
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2, t = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.05, 0.012), ringM);
+      t.position.set(Math.cos(a) * o.r, Math.sin(a) * o.r, 0); t.rotation.z = a; spin.add(t);
+    }
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.055, 24, 16), beadMs[i]); bead.position.x = o.r; spin.add(bead);
+    chipBox.add(g);
+    return { spin, speed: o.speed };
+  });
+  scene.add(chipBox);
+
+  // ── gold dust drifting up (the Palms World intro) ──
+  const N = 700, pos = new Float32Array(N * 3), seed = new Float32Array(N);
+  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 16; pos[i * 3 + 1] = (Math.random() - 0.5) * 10; pos[i * 3 + 2] = (Math.random() - 0.5) * 8 - 1; seed[i] = Math.random(); }
+  const dustG = new THREE.BufferGeometry(); dustG.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const dc = document.createElement("canvas"); dc.width = dc.height = 64;
+  const dx = dc.getContext("2d"), gr = dx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(255,236,180,1)"); gr.addColorStop(0.25, "rgba(240,196,98,.55)"); gr.addColorStop(1, "rgba(240,196,98,0)");
+  dx.fillStyle = gr; dx.fillRect(0, 0, 64, 64);
+  const dust = new THREE.Points(dustG, new THREE.PointsMaterial({ size: 0.07, map: new THREE.CanvasTexture(dc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85 }));
+  scene.add(dust);
+  // a warm glow behind the chip
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(dc), color: 0xc9963c, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
+  glow.scale.set(6, 6, 1); glow.position.z = -1.5; chipBox.add(glow);
+
+  // the chip sits where the page's #heroSpot is, as big as it
+  const ndc = new THREE.Vector3();
+  function place() {
+    const spot = document.getElementById("heroSpot");
+    if (!spot) return false;
+    const r = spot.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+    if (!r.width) return false;
+    const cx = ((r.left + r.width / 2) / W) * 2 - 1, cy = -((r.top + r.height / 2) / H) * 2 + 1;
+    // the visible height at z = 0, and how big the chip must be for the spot
+    const h = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.position.z;
+    ndc.set(cx * (h * camera.aspect) / 2, (cy * h) / 2, 0);
+    chipBox.position.copy(ndc);
+    // the spot holds the rings (outer ring radius 1.9; they may spill over a little)
+    chipBox.userData.scale = ((r.width / H) * h) / 2 / 1.85;
+    return true;
+  }
+  function size() {
+    renderer.setSize(innerWidth, innerHeight, false);
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  }
+  addEventListener("resize", size); size();
+  let mx = 0, my = 0;
+  addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
+
+  let raf = 0, t0 = 0, last = 0;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  function frame(now) {
+    raf = requestAnimationFrame(frame);
+    if (document.hidden) return;
+    const t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+    if (!place()) return;
+    // the entrance: the chip comes in spinning, the rings open out after it
+    const k = reduce ? 1 : ease(t / 1.8);
+    const base = chipBox.userData.scale || 1;
+    chipBox.scale.setScalar(base * (0.55 + 0.45 * k));
+    chip.rotation.y = reduce ? 0.35 : (1 - k) * Math.PI * 3 + Math.sin(t * 0.55) * 0.55;
+    chip.rotation.x = Math.sin(t * 0.4) * 0.12 + my * 0.25;
+    chip.rotation.z = Math.sin(t * 0.3) * 0.05;
+    // now and then a full turn, like a chip flicked on the felt
+    const cyc = (t - 2.2) % 9;
+    if (!reduce && t > 2.2 && cyc < 1.4) chip.rotation.y += ease(cyc / 1.4) * Math.PI * 2;
+    rings.forEach((r, i) => { r.spin.rotation.z += dt * r.speed * (reduce ? 0 : 1); r.spin.parent.scale.setScalar(ease((t - 0.4 - i * 0.15) / 1.4) || 0.0001); });
+    chipBox.rotation.y = mx * 0.35; chipBox.rotation.x = my * 0.2;
+    const p = dustG.attributes.position.array;
+    for (let i = 0; i < N; i++) {
+      p[i * 3 + 1] += dt * (0.12 + seed[i] * 0.25);
+      p[i * 3] += Math.sin(t * 0.6 + seed[i] * 20) * dt * 0.05;
+      if (p[i * 3 + 1] > 5.5) p[i * 3 + 1] = -5.5;
+    }
+    dustG.attributes.position.needsUpdate = true;
+    dust.material.opacity = 0.55 + Math.sin(t * 1.3) * 0.15;
+    glow.material.opacity = 0.25 + 0.12 * Math.sin(t * 0.8);
+    renderer.render(scene, camera);
+  }
+  window.heroStart = () => {
+    document.body.classList.add("hero3d");
+    if (raf) return;
+    t0 = last = performance.now();
+    raf = requestAnimationFrame(frame);
+  };
+  window.heroStop = () => { cancelAnimationFrame(raf); raf = 0; document.body.classList.remove("hero3d"); };
+  // the sign-in page may already be up when this module arrives
+  if (document.body.classList.contains("onLogin")) window.heroStart();
+}
 </script>
 </body>
 </html>
