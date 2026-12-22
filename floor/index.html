@@ -312,6 +312,24 @@
   .brow .bl em { font-style: normal; color: var(--muted); font-weight: 600; font-size: 12px; }
   .brow .bl span { margin-left: auto; font-weight: 800; white-space: nowrap; flex: none; padding-left: 6px; }
   .rakeModal { max-width: 560px; }
+  .rlimit .rother { display: block; font-style: normal; font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .statsKpis4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1180px) and (min-width: 701px) { .statsKpis4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .drRows { display: flex; flex-direction: column; gap: 6px; }
+  .drow { display: grid; grid-template-columns: 62px 112px minmax(0, 1fr) 104px 28px; gap: 8px; align-items: center; }
+  .drow.pgj { border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 4px; }
+  .drTime { font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pgjName { color: var(--goldT); font-weight: 800; font-size: 13px; }
+  .drOk { color: var(--mint); font-weight: 800; text-align: center; }
+  .drHist .hrow { display: grid; grid-template-columns: 96px 48px 64px minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; align-items: center; }
+  .drHist .hp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drHist .hrow.day { display: block; color: var(--sec); font-weight: 800; padding-top: 12px; border-bottom: 0; }
+  @media (max-width: 700px) {
+    .drow { grid-template-columns: 52px minmax(0, 1fr) 92px 24px; }
+    .drow [data-dr-player] { grid-column: 1 / -1; order: 5; }
+    .drHist .hrow { grid-template-columns: 44px 58px minmax(0, 1fr) auto; }
+    .drHist .hrow .hd { display: none; }
+  }
   .rakeRows { display: flex; flex-direction: column; gap: 6px; max-height: 56vh; overflow: auto; padding-right: 4px; }
   .rrow { display: grid; grid-template-columns: 66px minmax(0, 1fr) 110px 36px; gap: 6px; align-items: center; }
   .rrow .rno { font-weight: 800; }
@@ -713,6 +731,7 @@ const ICON = {
   tables: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="6"/></svg>`,
   limits: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>`,
   staff: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.6.8 2.6 2.6 3 5.2"/></svg>`,
+  draws: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M14 6v12" stroke-dasharray="2 2"/></svg>`,
   stats: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>`,
   out: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5M15 12H4"/></svg>`,
 };
@@ -724,7 +743,7 @@ function topbar(view) {
   return `
     <div class="topbar">
       <img class="logo" src="logo.png" alt="Palms Poker" />
-      <div class="nav">${pill("tables", "Tables")}${pill("limits", "Limits")}${pill("stats", "Stats")}${state.owner ? pill("staff", "Staff") : ""}</div>
+      <div class="nav">${pill("tables", "Tables")}${pill("limits", "Limits")}${pill("draws", "Draws")}${pill("stats", "Stats")}${state.owner ? pill("staff", "Staff") : ""}</div>
       <div class="tright">
         <div class="hello"><b>Welcome, ${esc(state.name)}</b><span>${esc(venueName)} · cash games</span></div>
         <span class="avatar" title="${esc(state.name)}">${esc(initials(state.name))}</span>
@@ -743,6 +762,7 @@ function bindTopbar() {
       if (v === "staff") { try { await loadStaff(); } catch (e) { toast(e.message); } }
       state.rake = null;
       if (v === "stats") return reloadStats();
+      if (v === "draws") return openDraws(gamingDay());
       render();
     };
   });
@@ -1282,6 +1302,13 @@ function renderStats() {
   const tourRake = tours.reduce((a, t) => a + t.rake, 0);
   const tourOverlay = tours.reduce((a, t) => a + (t.overlay || 0), 0);
   const tourTotal = tourRake - tourOverlay;
+  // the room's expenses (22.12): the draws — tombola and the Poker Game Jackpot — shown apart
+  const draws = owner ? d.draws || [] : [];
+  const tombTotal = draws.filter((e) => e.kind === "tombola").reduce((a, e) => a + (Number(e.amount) || 0), 0);
+  const pgjTotal = draws.filter((e) => e.kind === "pgj").reduce((a, e) => a + (Number(e.amount) || 0), 0);
+  const expTotal = tombTotal + pgjTotal;
+  const expDays = new Map();
+  for (const e of draws) { const x = expDays.get(e.day) || { t: 0, j: 0 }; if (e.kind === "pgj") x.j += Number(e.amount) || 0; else x.t += Number(e.amount) || 0; expDays.set(e.day, x); }
   const perDay = new Map();
   const at = (k) => perDay.get(k) || (perDay.set(k, { cash: 0, tour: 0 }), perDay.get(k));
   for (const r of cash) at(r.day).cash += amt(r);
@@ -1301,6 +1328,10 @@ function renderStats() {
   const byTour = sumBy(tours, (t) => seriesKey(t.name), (t) => t.rake - (t.overlay || 0));
   const tourInfo = new Map();
   for (const t of tours) { const k = seriesKey(t.name); const x = tourInfo.get(k) || { n: 0, e: 0 }; x.n++; x.e += t.added ?? t.entries; x.o = (x.o || 0) + (t.overlay || 0); x.r = (x.r || 0) + t.rake; tourInfo.set(k, x); }
+  // by date, the first day of each event first (Leo, 22.12: not by profit)
+  const firstDay = new Map();
+  for (const t of tours) { const k = seriesKey(t.name); if (!firstDay.has(k) || t.day < firstDay.get(k)) firstDay.set(k, t.day); }
+  byTour.sort((a, b) => String(firstDay.get(a[0])).localeCompare(String(firstDay.get(b[0]))) || String(a[0]).localeCompare(String(b[0])));
   const days = [...perDay.values()].filter((v) => v.cash || v.tour).length;
 
   $app.innerHTML = `
@@ -1313,19 +1344,21 @@ function renderStats() {
     ${s.err ? `<div class="err">${esc(s.err)}</div>` : ""}
     ${!d && !s.err ? `<div class="updated">Loading…</div>` : ""}
     ${owner ? `
-    <div class="kpis statsKpis">
+    <div class="kpis statsKpis statsKpis4">
       <div class="kpi pink"><small>Total${tourOverlay ? " · net" : " rake"}</small><b>${money(cashTotal + tourTotal)}</b><em>${days ? `${days} day${days === 1 ? "" : "s"} · ${money(Math.round((cashTotal + tourTotal) / days))} a day` : "no days yet"}</em></div>
       <div class="kpi blue"><small>Cash games</small><b>${money(cashTotal)}</b><em>${cash.length} table-day${cash.length === 1 ? "" : "s"} entered</em></div>
       <div class="kpi dark"><small>Tournaments${tourOverlay ? " · net" : ""}</small><b class="${neg(tourTotal)}">${money(tourTotal)}</b><em>${tourOverlay ? `rake ${money(tourRake)} − overlay ${money(tourOverlay)}` : `${tours.length} tournament${tours.length === 1 ? "" : "s"} · entries × fee`}</em></div>
+      <div class="kpi dark expKpi"><small style="color:var(--danger)">Expenses · draws</small><b class="${expTotal ? "neg" : ""}">${expTotal ? "−" + money(expTotal) : money(0)}</b><em>${expTotal ? `tombola ${money(tombTotal)} · jackpot ${money(pgjTotal)} · after them ${money(cashTotal + tourTotal - expTotal)}` : "no draws in this period"}</em></div>
     </div>` : ""}
     <div class="sgrid">
       <section class="card calCard"><div class="cardHead"><h3>${s.period === "year" ? "Months" : "Days"}</h3><span>${s.period === "year" ? "tap a month to open it" : "tap a day to enter its cash rake"}</span></div>${calendar(s, perDay)}</section>
       ${owner ? `
       <section class="card"><div class="cardHead"><h3>By game</h3><span>cash games and tournaments</span></div>${bars(byGame, gameColor)}</section>
       <section class="card"><div class="cardHead"><h3>By limit</h3><span>cash games</span></div>${bars(byLimit, limitColorKey, limitLabel)}</section>
-      <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>net: entries × fee, less any overlay · a multi-day event counted once</span></div>
-        ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); return `${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
-      <section class="card"><div class="cardHead"><h3>By table</h3><span>cash games</span></div>${bars(byTable, () => "#cfe1f9", (k) => `Table ${k}`)}</section>` : ""}
+      <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>by date · net: entries × fee, less any overlay · a multi-day event counted once</span></div>
+        ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); const d0 = firstDay.get(k); return `${d0 ? new Date(d0 + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " · " : ""}${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
+      <section class="card"><div class="cardHead"><h3>By table</h3><span>cash games</span></div>${bars(byTable, () => "#cfe1f9", (k) => `Table ${k}`)}</section>
+      <section class="card"><div class="cardHead"><h3>Expenses</h3><span>the draws by day: tombola and the Poker Game Jackpot · see Draws</span></div>${expDays.size ? `<div class="blist">${[...expDays].sort((a, b) => a[0].localeCompare(b[0])).map(([day, x]) => `<div class="brow"><div class="bl"><i class="gdot" style="background:var(--danger)"></i>${esc(new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}<em>${[x.t ? `tombola ${money(x.t)}` : "", x.j ? `jackpot ${money(x.j)}` : ""].filter(Boolean).join(" · ")}</em><span class="neg">−${money(x.t + x.j)}</span></div></div>`).join("")}</div>` : `<div class="empty">No draws in this period.</div>`}</section>` : ""}
     </div>
     ${state.rake ? rakeModalHtml() : ""}`;
   bindTopbar();
@@ -1361,11 +1394,19 @@ async function openRakeDay(day) {
     // only the tables that played that night, each at the limit it played
     // (the panel's own record, cash_table_log), plus what was saved before
     const { rows, played = [] } = await floor("POST", { action: "rake-day", venueId: state.venue, day });
+    // One amount per table (Leo, 22.12): a table that played several games gets
+    // its whole rake on the game it played longest (else the one saved with most)
     const keyOf = (r) => `${r.game}|${Number(r.sb)}|${Number(r.bb)}`;
-    const list = new Map();
-    for (const p of played) list.set(`${p.table_no}#${keyOf(p)}`, { no: p.table_no, key: keyOf(p), amount: "", manual: false });
-    for (const r of rows) list.set(`${r.table_no}#${keyOf(r)}`, { no: r.table_no, key: keyOf(r), amount: String(Number(r.amount)), manual: false });
-    const sorted = [...list.values()].sort((a, b) => a.no - b.no || a.key.localeCompare(b.key));
+    const tables = new Map();
+    const at = (no) => tables.get(no) || (tables.set(no, { no, mins: new Map(), saved: new Map(), amount: null }), tables.get(no));
+    for (const p of played) { const t = at(p.table_no); t.mins.set(keyOf(p), (t.mins.get(keyOf(p)) || 0) + (Number(p.minutes) || 0)); }
+    for (const r of rows) { const t = at(r.table_no); t.saved.set(keyOf(r), Number(r.amount)); t.amount = (t.amount || 0) + Number(r.amount); }
+    const top = (m) => [...m].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+    const sorted = [...tables.values()].sort((a, b) => a.no - b.no).map((t) => {
+      const key = t.mins.size ? top(t.mins) : top(t.saved);
+      const others = [...new Set([...t.mins.keys(), ...t.saved.keys()])].filter((k) => k !== key);
+      return { no: t.no, key, others, amount: t.amount == null ? "" : String(t.amount), manual: false };
+    });
     if (state.rake?.day === day) { state.rake.rows = sorted; renderStats(); }
   } catch (e) {
     if (state.rake) { state.rake.err = e.message; renderStats(); }
@@ -1387,7 +1428,7 @@ function rakeModalHtml() {
         <button class="round" data-rk-del="${i}" title="Remove this line">×</button>
       </div>` : `<div class="rrow">
         <span class="rno">T${x.no}</span>
-        <span class="rlimit"><i class="gdot" style="background:${limitColorKey(x.key)}"></i>${esc(limitLabel(x.key))}</span>
+        <span class="rlimit"><i class="gdot" style="background:${limitColorKey(x.key)}"></i>${esc(limitLabel(x.key))}${x.others?.length ? `<em class="rother" title="The whole rake counts for the game played longest">also ${esc(x.others.map(limitLabel).join(", "))}</em>` : ""}</span>
         <input data-rk-amt="${i}" inputmode="decimal" placeholder="${CUR} rake" value="${esc(x.amount)}" />
         <span></span>
       </div>`).join("")}
@@ -1440,8 +1481,11 @@ function bindRakeModal() {
     syncRake();
     const r = state.rake;
     const out = [];
+    const seenNo = new Set();
     for (const x of r.rows) {
       if (x.amount === "") continue;
+      if (seenNo.has(x.no)) { document.getElementById("rkErr").textContent = `Table ${x.no} is on the list twice — one amount per table`; return; }
+      seenNo.add(x.no);
       const n = numOf(x.amount);
       if (!(n >= 0)) { document.getElementById("rkErr").textContent = `Table ${x.no}: "${x.amount}" is not an amount`; return; }
       if (!x.key) { document.getElementById("rkErr").textContent = `Table ${x.no}: pick its limit`; return; }
@@ -1462,6 +1506,164 @@ function bindRakeModal() {
   };
 }
 
+// ── Draws (Leo, 22.12) ──
+// The tombola: Mon, Tue, Thu at 18:00 €100, 20:00 €100, 22:00 €150, 00:00 €150, Texas
+// and Omaha in turn; Sunday every half hour 19:30–00:00, €150 each, in turn; each week
+// starts with the other game than the week before. The Poker Game Jackpot (€1 from
+// every pot over €200, Sunday 08:00 to Sunday 08:00) is drawn Sunday at 01:00.
+// Each draw: time, game, winner, amount — the room's expenses in Stats.
+const GAME_NAME = { NLH: "Texas", PLO: "Omaha" };
+const otherGame = (g) => (g === "PLO" ? "NLH" : "PLO");
+// when no draw says it: Texas first in the week of Monday 21 Dec 2026, then in turn
+function refFirst(day) {
+  const d = new Date(day + "T12:00:00Z");
+  const mon = Date.parse(day + "T12:00:00Z") - ((d.getUTCDay() + 6) % 7) * 86400000;
+  const weeks = Math.round((mon - Date.parse("2026-12-21T12:00:00Z")) / (7 * 86400000));
+  return ((weeks % 2) + 2) % 2 === 0 ? "NLH" : "PLO";
+}
+function drawSchedule(day, first) {
+  const wd = new Date(day + "T12:00:00Z").getUTCDay();
+  const A = first, B = otherGame(first);
+  if ([1, 2, 4].includes(wd)) {
+    return [["18:00", 100, A], ["20:00", 100, B], ["22:00", 150, A], ["00:00", 150, B]].map(([slot, amount, game]) => ({ slot, amount, game, kind: "tombola" }));
+  }
+  if (wd === 0) {
+    const out = [];
+    for (let i = 0; i < 10; i++) {
+      const m = 19 * 60 + 30 + i * 30;
+      out.push({ slot: `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, amount: 150, game: i % 2 ? B : A, kind: "tombola" });
+    }
+    out.push({ slot: "01:00", amount: "", game: null, kind: "pgj" });
+    return out;
+  }
+  return [];
+}
+const slotOrder = (t) => { const [h, m] = String(t).split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + (m || 0); };
+const shiftDay = (day, n) => { const x = new Date(day + "T12:00"); x.setDate(x.getDate() + n); return ymd(x); };
+async function openDraws(day) {
+  state.view = "draws";
+  state.draws = { day, rows: null, first: null, err: "", busy: false, history: state.draws?.history ?? null };
+  renderDraws();
+  try {
+    const r = await floor("POST", { action: "draws-day", venueId: state.venue, day });
+    const first = r.weekFirst || (r.prevFirst ? otherGame(r.prevFirst) : refFirst(day));
+    const saved = new Map((r.rows || []).map((x) => [x.slot, x]));
+    const sched = drawSchedule(day, first);
+    const rows = sched.map((x) => {
+      const sv = saved.get(x.slot);
+      return sv
+        ? { ...x, game: sv.game, kind: sv.kind, player: sv.player, amount: String(Number(sv.amount)), saved: true }
+        : { ...x, player: "", amount: String(x.amount) };
+    });
+    for (const sv of r.rows || []) {
+      if (!sched.some((x) => x.slot === sv.slot)) rows.push({ slot: sv.slot, kind: sv.kind, game: sv.game, player: sv.player, amount: String(Number(sv.amount)), extra: true, saved: true });
+    }
+    rows.sort((a, b) => slotOrder(a.slot) - slotOrder(b.slot));
+    if (state.draws?.day === day) { state.draws.rows = rows; state.draws.first = first; renderDraws(); }
+  } catch (e) {
+    if (state.draws) { state.draws.err = e.message; renderDraws(); }
+  }
+  loadDrawHistory();
+}
+async function loadDrawHistory() {
+  const f = new Date(); f.setDate(f.getDate() - 35);
+  try {
+    const r = await floor("POST", { action: "draws-list", venueId: state.venue, from: ymd(f), to: shiftDay(gamingDay(), 1) });
+    if (state.draws) { syncDraws(); state.draws.history = r.rows || []; if (state.view === "draws") renderDraws(); }
+  } catch {}
+}
+function syncDraws() {
+  const d = state.draws;
+  if (!d?.rows) return;
+  document.querySelectorAll("[data-dr-game]").forEach((el) => (d.rows[Number(el.dataset.drGame)].game = el.value));
+  document.querySelectorAll("[data-dr-slot]").forEach((el) => (d.rows[Number(el.dataset.drSlot)].slot = el.value.trim()));
+  document.querySelectorAll("[data-dr-player]").forEach((el) => (d.rows[Number(el.dataset.drPlayer)].player = el.value));
+  document.querySelectorAll("[data-dr-amt]").forEach((el) => (d.rows[Number(el.dataset.drAmt)].amount = el.value.trim()));
+}
+function showDrawTotal() {
+  const el = document.getElementById("drTotal");
+  if (!el) return;
+  syncDraws();
+  el.textContent = money(state.draws.rows.filter((x) => x.player.trim()).reduce((a, x) => a + (numOf(x.amount) >= 0 ? numOf(x.amount) : 0), 0));
+}
+function renderDraws() {
+  const d = state.draws;
+  const label = new Date(d.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const gameSel = (i, g) => `<select data-dr-game="${i}"><option value="NLH" ${g === "NLH" ? "selected" : ""}>Texas</option><option value="PLO" ${g === "PLO" ? "selected" : ""}>Omaha</option></select>`;
+  const hist = d.history;
+  let lastDay = "";
+  $app.innerHTML = `
+    ${topbar("draws")}
+    <div class="statsHead">
+      <div class="pnav"><button class="round" id="drPrev" title="The night before">‹</button><b>${esc(label)}</b><button class="round" id="drNext" title="The night after">›</button></div>
+      <button class="btn" id="drToday" style="margin-left:auto">Tonight</button>
+    </div>
+    <div class="sgrid">
+      <section class="card"><div class="cardHead"><h3>Draws</h3><span>the night that started this day${d.first ? ` · this week starts with ${GAME_NAME[d.first]}` : ""}</span></div>
+      ${!d.rows ? `<div class="updated">${d.err ? `<span class="err">${esc(d.err)}</span>` : "Loading…"}</div>` : `
+        ${d.rows.length ? "" : `<div class="empty">No draws on a ${esc(new Date(d.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long" }))}. Add one below if there was.</div>`}
+        <div class="drRows">
+          ${d.rows.map((x, i) => `<div class="drow ${x.kind === "pgj" ? "pgj" : ""}">
+            ${x.extra ? `<input data-dr-slot="${i}" value="${esc(x.slot)}" placeholder="21:00" />` : `<span class="drTime">${esc(x.slot)}</span>`}
+            ${x.kind === "pgj" ? `<span class="pgjName">Poker Game Jackpot</span>` : gameSel(i, x.game)}
+            <input data-dr-player="${i}" placeholder="Winner" value="${esc(x.player)}" />
+            <input data-dr-amt="${i}" inputmode="decimal" placeholder="${x.kind === "pgj" ? CUR + " collected" : CUR}" value="${esc(x.amount)}" />
+            ${x.extra ? `<button class="round" data-dr-del="${i}" title="Remove this draw">×</button>` : `<span class="drOk" title="${x.saved ? "Saved" : ""}">${x.saved ? "✓" : ""}</span>`}
+          </div>`).join("")}
+        </div>
+        <button class="link" id="drAdd" style="align-self:flex-start;margin-top:8px">+ Another draw</button>
+        <div class="rtotal"><span>Paid out this night</span><span id="drTotal"></span></div>
+        <div class="err" id="drErr">${esc(d.err)}</div>
+        <div class="row" style="justify-content:center"><button class="btn gold" id="drSave">Save</button></div>
+        <div class="hint" style="margin-top:8px">A draw is kept once it has a winner. Poker Game Jackpot: ${CUR}1 from every pot over ${CUR}200, Sunday 08:00 to Sunday 08:00, drawn on Sunday at 01:00.</div>`}
+      </section>
+      <section class="card"><div class="cardHead"><h3>Winners</h3><span>the last five weeks</span></div>
+        ${!hist ? `<div class="updated">Loading…</div>` : hist.length ? `<div class="drHist">${hist.map((h) => {
+          const head = h.day !== lastDay ? `<div class="hrow day">${esc(new Date(h.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }))} · ${money(hist.filter((x) => x.day === h.day).reduce((a, x) => a + Number(x.amount), 0))}</div>` : "";
+          lastDay = h.day;
+          return `${head}<div class="hrow"><span class="hd">${esc(new Date(h.day + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</span><span>${esc(h.slot)}</span><span>${h.kind === "pgj" ? "Jackpot" : esc(GAME_NAME[h.game] || "")}</span><span class="hp">${esc(h.player)}</span><b>${money(Number(h.amount))}</b></div>`;
+        }).join("")}</div>` : `<div class="empty">No draws saved yet.</div>`}
+      </section>
+    </div>`;
+  bindTopbar();
+  document.getElementById("drPrev").onclick = () => openDraws(shiftDay(d.day, -1));
+  document.getElementById("drNext").onclick = () => openDraws(shiftDay(d.day, 1));
+  document.getElementById("drToday").onclick = () => openDraws(gamingDay());
+  if (!d.rows) return;
+  showDrawTotal();
+  document.querySelectorAll("[data-dr-amt], [data-dr-player]").forEach((el) => (el.oninput = showDrawTotal));
+  document.getElementById("drAdd").onclick = () => {
+    syncDraws();
+    d.rows.push({ slot: "", kind: "tombola", game: d.first || "NLH", player: "", amount: "", extra: true });
+    renderDraws();
+    document.querySelector(`[data-dr-slot="${d.rows.length - 1}"]`)?.focus();
+  };
+  document.querySelectorAll("[data-dr-del]").forEach((b) => (b.onclick = () => { syncDraws(); d.rows.splice(Number(b.dataset.drDel), 1); renderDraws(); }));
+  document.getElementById("drSave").onclick = async () => {
+    syncDraws();
+    const err = (m) => (document.getElementById("drErr").textContent = m);
+    const out = [];
+    for (const x of d.rows) {
+      if (!x.player.trim()) continue;
+      const slot = /^\d:\d\d$/.test(x.slot) ? "0" + x.slot : x.slot;
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(slot)) return err(`"${x.slot}" is not a time (21:00)`);
+      const n = numOf(x.amount);
+      if (x.amount === "" || !(n >= 0)) return err(`${slot}: how much did ${x.player.trim()} win?`);
+      out.push({ slot, kind: x.kind, game: x.kind === "pgj" ? null : x.game, player: x.player.trim(), amount: n });
+    }
+    if (d.busy) return;
+    d.busy = true;
+    try {
+      await floor("POST", { action: "draws-save", venueId: state.venue, day: d.day, rows: out });
+      toast(out.length ? `Saved · ${out.length} draw${out.length === 1 ? "" : "s"}` : "Saved · no draws that night");
+      await openDraws(d.day);
+    } catch (e) {
+      d.busy = false;
+      err(e.message);
+    }
+  };
+}
+
 function render() {
   $app.classList.remove("fit"); // only the tables page fills the screen
   if (!state.session) return renderLogin();
@@ -1470,6 +1672,7 @@ function render() {
   if (state.view === "staff" && state.owner) return renderStaff();
   if (state.view === "limits") return renderLimits();
   if (state.view === "stats") return renderStats();
+  if (state.view === "draws") return state.draws ? renderDraws() : openDraws(gamingDay());
   // keep typing intact: no full re-render while a form is being filled in
   renderPanel();
 }
