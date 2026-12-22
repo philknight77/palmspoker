@@ -336,6 +336,7 @@
   .wrow { display: grid; grid-template-columns: minmax(0, 1fr) 48px 90px; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px; align-items: center; }
   .wrow.wh { color: var(--sec); font-weight: 800; font-size: 11px; text-transform: uppercase; }
   .wrow > :nth-child(n+2) { text-align: right; }
+  .wrow .wcard { font-style: normal; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .wrow .wn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pjBox { border-top: 1px dashed var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
   .pjHead { font-weight: 800; display: flex; gap: 8px; align-items: baseline; }
@@ -343,7 +344,7 @@
   .pjRow input { padding: 8px 10px; }
   @media (max-width: 700px) { .pjRow { grid-template-columns: 1fr 96px; } .pjRow .pgjName { grid-column: 1 / -1; } }
   .drRows { display: flex; flex-direction: column; gap: 6px; }
-  .drow { display: grid; grid-template-columns: 62px 112px minmax(0, 1fr) 104px 28px; gap: 8px; align-items: center; }
+  .drow { display: grid; grid-template-columns: 66px 108px minmax(0, 1fr) 88px 88px 28px; gap: 8px; align-items: center; }
   .drow.pgj { border-top: 1px dashed var(--border); padding-top: 10px; margin-top: 4px; }
   .drTime { font-weight: 800; font-variant-numeric: tabular-nums; }
   .pgjName { color: var(--goldT); font-weight: 800; font-size: 13px; }
@@ -353,7 +354,8 @@
   .drHist .hrow.day { display: block; color: var(--sec); font-weight: 800; padding-top: 12px; border-bottom: 0; }
   @media (max-width: 700px) {
     .drow { grid-template-columns: 52px minmax(0, 1fr) 92px 24px; }
-    .drow [data-dr-player] { grid-column: 1 / -1; order: 5; }
+    .drow [data-dr-player] { grid-column: 1 / 3; order: 5; }
+    .drow [data-dr-card] { grid-column: 3 / 5; order: 6; }
     .drHist .hrow { grid-template-columns: 44px 58px minmax(0, 1fr) auto; }
     .drHist .hrow .hd { display: none; }
   }
@@ -1685,11 +1687,11 @@ async function openDrawDay(day) {
     const rows = sched.map((x) => {
       const sv = savedT.get(x.slot);
       return sv
-        ? { ...x, game: sv.game, kind: sv.kind, player: sv.player, amount: String(Number(sv.amount)), saved: true }
-        : { ...x, player: "", amount: String(x.amount) };
+        ? { ...x, game: sv.game, kind: sv.kind, player: sv.player, card: sv.card_no || "", amount: String(Number(sv.amount)), saved: true }
+        : { ...x, player: "", card: "", amount: String(x.amount) };
     });
     for (const sv of r.rows || []) {
-      if (sv.kind !== "pgj" && !sched.some((x) => x.slot === sv.slot)) rows.push({ slot: sv.slot, kind: sv.kind, game: sv.game, player: sv.player, amount: String(Number(sv.amount)), extra: true, saved: true });
+      if (sv.kind !== "pgj" && !sched.some((x) => x.slot === sv.slot)) rows.push({ slot: sv.slot, kind: sv.kind, game: sv.game, player: sv.player, card: sv.card_no || "", amount: String(Number(sv.amount)), extra: true, saved: true });
     }
     rows.sort((a, b) => slotOrder(a.slot) - slotOrder(b.slot));
     // the jackpots last: a Texas and an Omaha line, each saved one in its place
@@ -1697,7 +1699,7 @@ async function openDrawDay(day) {
     for (const g of ["NLH", "PLO"]) {
       const mine = jp.filter((x) => x.game === g);
       if (!mine.length && sched.length && isSun) rows.push({ ...pgjRows().find((x) => x.game === g), slot: "01:00", player: "", amount: pot[g] ? String(pot[g]) : "" });
-      for (const sv of mine) rows.push({ slot: sv.slot, kind: "pgj", game: g, pgj: true, player: sv.player, amount: String(Number(sv.amount)), saved: true });
+      for (const sv of mine) rows.push({ slot: sv.slot, kind: "pgj", game: g, pgj: true, player: sv.player, card: sv.card_no || "", amount: String(Number(sv.amount)), saved: true });
     }
     if (state.draws?.sel?.day === day) { Object.assign(state.draws.sel, { rows, first, pot: isSun ? pot : null }); renderDraws(); }
   } catch (e) {
@@ -1710,6 +1712,7 @@ function syncDraws() {
   document.querySelectorAll("[data-dr-game]").forEach((el) => (d.rows[Number(el.dataset.drGame)].game = el.value));
   document.querySelectorAll("[data-dr-slot]").forEach((el) => (d.rows[Number(el.dataset.drSlot)].slot = el.value.trim()));
   document.querySelectorAll("[data-dr-player]").forEach((el) => (d.rows[Number(el.dataset.drPlayer)].player = el.value));
+  document.querySelectorAll("[data-dr-card]").forEach((el) => (d.rows[Number(el.dataset.drCard)].card = el.value.trim()));
   document.querySelectorAll("[data-dr-amt]").forEach((el) => (d.rows[Number(el.dataset.drAmt)].amount = el.value.trim()));
 }
 function showDrawTotal() {
@@ -1742,6 +1745,7 @@ function drawDayHtml(d) {
           ${x.extra || x.pgj ? `<input data-dr-slot="${i}" value="${esc(x.slot)}" placeholder="${x.pgj ? "time" : "21:00"}" />` : `<span class="drTime">${esc(x.slot)}</span>`}
           ${x.kind === "pgj" && !x.extraJ ? `<span class="pgjName">PGJ ${x.game === "PLO" ? "PLO · Omaha" : "NLH · Texas"}</span>` : x.extraJ ? `<select data-dr-game="${i}"><option value="NLH" ${x.game === "NLH" ? "selected" : ""}>PGJ NLH</option><option value="PLO" ${x.game === "PLO" ? "selected" : ""}>PGJ PLO</option></select>` : gameSel(i, x.game)}
           <input data-dr-player="${i}" placeholder="Winner" value="${esc(x.player)}" />
+          <input data-dr-card="${i}" inputmode="numeric" placeholder="Card no." value="${esc(x.card || "")}" />
           <input data-dr-amt="${i}" inputmode="decimal" placeholder="${x.kind === "pgj" ? CUR + " won" : CUR}" value="${esc(x.amount)}" />
           ${x.extra || x.extraJ ? `<button class="round" data-dr-del="${i}" title="Remove this draw">×</button>` : `<span class="drOk" title="${x.saved ? "Saved" : ""}">${x.saved ? "✓" : ""}</span>`}
         </div>`).join("")}
@@ -1781,8 +1785,9 @@ function renderDraws() {
   // the winners of the month
   const people = new Map();
   for (const x of list) {
-    const k = x.player.trim().toLowerCase();
-    const p = people.get(k) || { name: x.player.trim(), wins: 0, total: 0, pgj: 0 };
+    // one player = one card (the same name spelled two ways is still one card)
+    const k = x.card_no ? "#" + x.card_no : x.player.trim().toLowerCase();
+    const p = people.get(k) || { name: x.player.trim(), card: x.card_no || "", wins: 0, total: 0, pgj: 0 };
     p.wins++; p.total += Number(x.amount); if (x.kind === "pgj") p.pgj++;
     people.set(k, p);
   }
@@ -1806,7 +1811,7 @@ function renderDraws() {
         ${!D.list ? `<div class="updated">Loading…</div>` : `
         <div class="wsum"><div><span>Tombola</span><b>${money(tomb)}</b></div><div><span>Jackpot paid</span><b>${money(jack)}</b></div><div><span>Draws</span><b>${list.length}</b></div></div>
         <div class="wsum wsum2"><div><span>PGJ collected this month</span><b>${money((D.collected || []).reduce((a, x) => a + Number(x.amount), 0))}</b></div>${D.pot ? `<div><span>PGJ pot for ${esc(new Date(D.pot.sunday + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</span><b>${money(D.pot.NLH + D.pot.PLO)}</b><em class="hint">Texas ${money(D.pot.NLH)} · Omaha ${money(D.pot.PLO)} · since ${esc(new Date(D.pot.from + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</em></div>` : ""}</div>
-        ${ranked.length ? `<div class="wlist"><div class="wrow wh"><span>Player</span><span>Wins</span><span>Won</span></div>${ranked.map((p, i) => `<div class="wrow"><span class="wn">${i + 1}. ${esc(p.name)}${p.pgj ? ` <em class="pgjName" style="font-size:11px">PGJ${p.pgj > 1 ? " ×" + p.pgj : ""}</em>` : ""}</span><span>${p.wins}</span><b>${money(p.total)}</b></div>`).join("")}</div>` : `<div class="empty">No winners saved this month.</div>`}
+        ${ranked.length ? `<div class="wlist"><div class="wrow wh"><span>Player</span><span>Wins</span><span>Won</span></div>${ranked.map((p, i) => `<div class="wrow"><span class="wn">${i + 1}. ${esc(p.name)}${p.card ? ` <em class="wcard">${esc(p.card)}</em>` : ""}${p.pgj ? ` <em class="pgjName" style="font-size:11px">PGJ${p.pgj > 1 ? " ×" + p.pgj : ""}</em>` : ""}</span><span>${p.wins}</span><b>${money(p.total)}</b></div>`).join("")}</div>` : `<div class="empty">No winners saved this month.</div>`}
         <div class="hint" style="margin-top:8px">The draws are in Stats as expenses.</div>`}
       </section>
     </div>
@@ -1851,7 +1856,9 @@ function bindDrawDay() {
       if (!(x.kind === "pgj" && slot === "") && !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot)) return err(`"${x.slot}" is not a time (21:00)`);
       const n = numOf(x.amount);
       if (x.amount === "" || !(n >= 0)) return err(`${slot || "PGJ " + x.game}: how much did ${x.player.trim()} win?`);
-      out.push({ slot, kind: x.kind, game: x.game, player: x.player.trim(), amount: n });
+      const card = (x.card || "").trim();
+      if (card && !/^\d{1,10}$/.test(card)) return err(`${slot || "PGJ " + x.game}: "${card}" is not a card number`);
+      out.push({ slot, kind: x.kind, game: x.game, player: x.player.trim(), card_no: card || null, amount: n });
     }
     if (d.busy) return;
     d.busy = true;
