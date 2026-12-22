@@ -394,6 +394,50 @@
     .dcell .ds, .dcell .need { font-size: 9px; }
     .rrow { grid-template-columns: 62px minmax(0, 1fr) 84px 34px; }
   }
+
+  /* ── Palms gold (Leo, 22.12): the start page's look for the whole panel — near black, a navy glow,
+     gold for what matters, thin wide caps for titles. Only colours and type change; the layout stays. ── */
+  :root {
+    --bg: #050508; --panel: rgba(14, 14, 22, .82); --card: rgba(15, 15, 23, .78); --card2: #1b1b27; --border: rgba(233, 199, 118, .11);
+    --text: #efe6d2; --sec: #a9a191; --muted: #6f695e; --ink: #17120a;
+    --pink: #e9c776; --gold: #e9c776; --goldText: #e9c776; --onGold: #17120a;
+    --blue: #b9c2f0; --lime: #e9c776; --mint: #d6c08a; --peach: #e8b36a; --lav: #aeb6e6; --sun: #f0d999;
+    --goldGrad: linear-gradient(110deg, #b8892f, #e9c776 55%, #c9963c);
+    --navyGrad: linear-gradient(135deg, #2a2d78, #15163f);
+  }
+  html { background: #050508; }
+  body { background: transparent; }
+  body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(60% 50% at 50% -8%, rgba(60, 72, 180, .16), rgba(0,0,0,0) 70%),
+                radial-gradient(45% 40% at 100% 100%, rgba(201, 150, 60, .07), rgba(0,0,0,0) 70%),
+                radial-gradient(45% 40% at 0% 100%, rgba(60, 72, 180, .06), rgba(0,0,0,0) 70%), #050508; }
+  .card, .nav, .seg, .iconBtn { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+  .card { box-shadow: inset 0 1px 0 rgba(233, 199, 118, .06), 0 10px 30px rgba(0,0,0,.35); }
+  .cardHead h3 { font: 400 13px Jost, Inter, sans-serif; letter-spacing: .22em; text-transform: uppercase; color: var(--text); }
+  .pill, .seg button { font-family: Jost, Inter, sans-serif; font-weight: 400; letter-spacing: .16em; }
+  .pill.on, .seg button.on { background: var(--goldGrad); color: var(--ink); box-shadow: 0 0 18px rgba(233, 199, 118, .25); }
+  .avatar { background: var(--goldGrad); color: var(--ink); }
+  .hello b { font: 400 14px Jost, Inter, sans-serif; letter-spacing: .06em; }
+  /* the big numbers */
+  .kpi { position: relative; overflow: hidden; }
+  .kpi small { font: 400 11px Jost, Inter, sans-serif; letter-spacing: .2em; text-transform: uppercase; opacity: .8; }
+  .kpi b { font: 300 46px Jost, Inter, sans-serif; letter-spacing: 0; }
+  .kpi.pink { background: var(--goldGrad); color: var(--ink); }
+  .kpi.blue { background: var(--navyGrad); color: var(--text); border: 1px solid rgba(233, 199, 118, .18); }
+  .kpi.blue small { color: var(--gold); opacity: 1; }
+  .kpi.pink::after, .kpi.blue::after { content: ""; position: absolute; right: -40px; top: -40px; width: 150px; height: 150px; border-radius: 50%;
+    border: 14px dashed rgba(255,255,255,.12); pointer-events: none; } /* a chip's edge in the corner */
+  .bar i { background: var(--goldGrad); }
+  /* the tables: a bronze rail round a navy felt */
+  .ptable { border-color: #2b2519; background: radial-gradient(ellipse at 50% 30%, #191a33, #0d0d18); }
+  .ptable:hover { border-color: #6b5527; }
+  .ptable.on { border-color: #8a6a2c; }
+  .ptable.on:hover { border-color: var(--gold); }
+  .plan .wall { border-color: rgba(233, 199, 118, .10); }
+  .plan .spot { color: rgba(233, 199, 118, .28); font-family: Jost, Inter, sans-serif; font-weight: 400; }
+  .btn:hover, .round:hover, .seatN:hover, .dcell:hover { background: #262634; }
+  * { scrollbar-color: #3a3324 transparent; }
+  ::-webkit-scrollbar-thumb { background: #3a3324; }
 </style>
 </head>
 <body>
@@ -1296,7 +1340,7 @@ function bars(list, colorFor, labelFor = (k) => k, note = () => "") {
     <div class="brow"><div class="bl"><i class="gdot" style="background:${col(k, v)}"></i>${esc(labelFor(k))}<em>${esc(note(k))}</em><span class="${neg(v)}">${money(v)}</span></div>
       <div class="bar"><i style="width:${((Math.abs(v) / max) * 100).toFixed(1)}%;background:${col(k, v)}"></i></div></div>`).join("")}</div>`;
 }
-const GAME_COLORS = { NLH: "#f2c14e", PLO: "#4cc9f0", "DEALER'S CHOICE": "#a78bfa", "BOMB POT": "#ff7b45", OFCP: "#3df0ae", Tournaments: "#f5c2e7" };
+const GAME_COLORS = { NLH: "#f2c14e", PLO: "#4cc9f0", "DEALER'S CHOICE": "#a78bfa", "BOMB POT": "#ff7b45", OFCP: "#3df0ae", Tournaments: "#8f9cf0" };
 const gameColor = (g) => GAME_COLORS[g] || limitColorKey(g);
 
 function calendar(s, perDay) {
@@ -1421,7 +1465,7 @@ function renderStats() {
       <section class="card"><div class="cardHead"><h3>By game</h3><span>cash games and tournaments</span></div>${bars(byGame, gameColor)}</section>
       <section class="card"><div class="cardHead"><h3>By limit</h3><span>cash games</span></div>${bars(byLimit, limitColorKey, limitLabel)}</section>
       <section class="card"><div class="cardHead"><h3>Tournaments</h3><span>by date · net: entries × fee, less any overlay · a multi-day event counted once</span></div>
-        ${bars(byTour, () => "#f5c2e7", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); const d0 = firstDay.get(k); return `${d0 ? new Date(d0 + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " · " : ""}${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
+        ${bars(byTour, () => "#8f9cf0", (k) => tourName.get(k) || k, (k) => { const x = tourInfo.get(k); const d0 = firstDay.get(k); return `${d0 ? new Date(d0 + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " · " : ""}${x.n > 1 ? x.n + " days · " : ""}${x.e} entries${x.o ? ` · rake ${money(x.r)} − overlay ${money(x.o)}` : ""}`; })}</section>
       <section class="card"><div class="cardHead"><h3>By weekday</h3><span>cash games · rake a day on average</span></div>${bars(byWeekday, (i) => (byWeekday.length > 1 && byWeekday.find((x) => x[0] === i)[1] === wdBest ? "#3df0ae" : byWeekday.length > 1 && byWeekday.find((x) => x[0] === i)[1] === wdWorst ? "#ff7b45" : "#dcd4ff"), (i) => WD[i], wdNote)}</section>
       <section class="card"><div class="cardHead"><h3>Best and worst days</h3><span>cash games · rake and tables</span></div>
         ${ranked.length ? `<div class="hint" style="margin:2px 0 4px">Best</div>${bars(best.map((x) => [x.d, x.n]), () => "#3df0ae", dayLabel, (d) => dayNote(dayInfo.get(d)))}
