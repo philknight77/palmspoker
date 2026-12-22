@@ -8,7 +8,9 @@
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="apple-touch-icon" href="logo.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Jost:wght@300;400&display=swap" />
+<!-- the Welcome screen runs the start page's chip scene (../home/scene.js), which needs three.js -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
 <!--
   Palms Poker · floor panel for the cash games (Leo, 23.11) — the web twin of
   the app's "⚙ Floor panel": open and close tables, players per table, limits.
@@ -201,6 +203,16 @@
   .intro.out { opacity: 0; }
   .introLogo { width: min(220px, 48vw); height: auto; animation: introLogo .9s cubic-bezier(.2,.8,.2,1) both; filter: drop-shadow(0 0 28px rgba(242,193,78,.3)); }
   @keyframes introLogo { from { opacity: 0; transform: scale(.7) rotate(-20deg); } to { opacity: 1; transform: none; } }
+  /* (22.12) with the chip scene: the start page's look — near black, the chip behind thin wide letters */
+  .intro.s3d { background: #030306; justify-content: center; }
+  .intro.s3d::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 100% at 50% 50%, rgba(0,0,0,0) 45%, rgba(0,0,0,.85) 100%); }
+  .introScene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .intro.s3d .introLogo { display: none; }
+  .intro.s3d .introText { position: relative; z-index: 1; font: 300 clamp(26px, 5.6vw, 70px) Jost, system-ui, sans-serif; letter-spacing: .22em; margin-right: -.22em; text-transform: uppercase;
+    transform: translateY(4vh); text-shadow: 0 0 28px rgba(0,0,0,.95), 0 0 10px rgba(0,0,0,.8), 0 2px 3px rgba(0,0,0,.9); }
+  .intro.s3d .introText .typed { background: none; color: #efe6d2; }
+  .intro.s3d .introText .typed b { font-weight: 300; color: #e9c776; }
+  .intro.s3d .caret { width: 2px; background: #e9c776; box-shadow: 0 0 8px #e9c776; }
   .introText { min-height: 1.3em; font-size: clamp(24px, 4.2vw, 46px); font-weight: 800; letter-spacing: -.5px; text-align: center; padding: 0 16px; }
   .introText .typed { background: linear-gradient(90deg, #fff, var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .caret { display: inline-block; width: 3px; height: 1em; margin-left: 4px; vertical-align: -0.12em; background: var(--pink); animation: blink .9s steps(1) infinite; }
@@ -1921,21 +1933,35 @@ function playIntro(text) {
   return new Promise((done) => {
     const el = document.createElement("div");
     el.className = "intro";
-    el.innerHTML = `<img class="introLogo" src="logo.png" alt="Palms Poker" /><div class="introText"><span class="typed"></span><span class="caret"></span></div>`;
+    el.innerHTML = `<canvas class="introScene" aria-hidden="true"></canvas><img class="introLogo" src="logo.png" alt="Palms Poker" /><div class="introText"><span class="typed"></span><span class="caret"></span></div>`;
     document.body.appendChild(el);
     const typed = el.querySelector(".typed");
-    let i = 0;
+    // (22.12) the start page's chip turning behind the words; without WebGL (or offline) the logo as before
+    let scene = null;
+    import("../home/scene.js").then((m) => {
+      if (el.isConnected) scene = m.chipScene(el.querySelector(".introScene"));
+      if (scene) el.classList.add("s3d");
+    }).catch(() => {});
+    let i = 0, over = false;
     const finish = () => {
+      if (over) return; over = true;
+      scene?.dive();
       el.classList.add("out");
-      setTimeout(() => { el.remove(); done(); }, 450);
+      setTimeout(() => { scene?.stop(); el.remove(); done(); }, 450);
+    };
+    // the first word plain, the rest (the name) in gold
+    const sp = text.indexOf(" ");
+    const show = (n) => {
+      const t = text.slice(0, n);
+      typed.innerHTML = sp < 0 || n <= sp ? esc(t) : esc(t.slice(0, sp + 1)) + "<b>" + esc(t.slice(sp + 1)) + "</b>";
     };
     const type = () => {
-      typed.textContent = text.slice(0, ++i);
+      show(++i);
       if (i < text.length) setTimeout(type, text[i - 1] === " " ? 140 : 75);
-      else setTimeout(finish, 1100);
+      else setTimeout(finish, 2200); // a moment with the chip
     };
-    setTimeout(type, 900); // the logo first
-    el.onclick = finish;   // a tap skips it
+    setTimeout(type, 1300); // the chip first
+    el.onclick = finish;    // a tap skips it
   });
 }
 
