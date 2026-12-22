@@ -1533,12 +1533,13 @@ function drawSchedule(day, first) {
       const m = 19 * 60 + 30 + i * 30;
       out.push({ slot: `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`, amount: 150, game: i % 2 ? B : A, kind: "tombola" });
     }
-    out.push({ slot: "01:00", amount: "", game: null, kind: "pgj" });
     return out;
   }
   return [];
 }
-const slotOrder = (t) => { const [h, m] = String(t).split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + (m || 0); };
+// the Poker Game Jackpot, Texas and Omaha (Leo, 22.12): open on every day, time optional
+const pgjRows = () => ["NLH", "PLO"].map((game) => ({ slot: "", amount: "", game, kind: "pgj", pgj: true }));
+const slotOrder = (t) => { if (!t) return 99 * 60; const [h, m] = String(t).split(":").map(Number); return (h < 12 ? h + 24 : h) * 60 + (m || 0); };
 const shiftDay = (day, n) => { const x = new Date(day + "T12:00"); x.setDate(x.getDate() + n); return ymd(x); };
 async function openDraws(day) {
   state.view = "draws";
@@ -1547,18 +1548,25 @@ async function openDraws(day) {
   try {
     const r = await floor("POST", { action: "draws-day", venueId: state.venue, day });
     const first = r.weekFirst || (r.prevFirst ? otherGame(r.prevFirst) : refFirst(day));
-    const saved = new Map((r.rows || []).map((x) => [x.slot, x]));
+    const savedT = new Map((r.rows || []).filter((x) => x.kind !== "pgj").map((x) => [x.slot, x]));
     const sched = drawSchedule(day, first);
     const rows = sched.map((x) => {
-      const sv = saved.get(x.slot);
+      const sv = savedT.get(x.slot);
       return sv
         ? { ...x, game: sv.game, kind: sv.kind, player: sv.player, amount: String(Number(sv.amount)), saved: true }
         : { ...x, player: "", amount: String(x.amount) };
     });
     for (const sv of r.rows || []) {
-      if (!sched.some((x) => x.slot === sv.slot)) rows.push({ slot: sv.slot, kind: sv.kind, game: sv.game, player: sv.player, amount: String(Number(sv.amount)), extra: true, saved: true });
+      if (sv.kind !== "pgj" && !sched.some((x) => x.slot === sv.slot)) rows.push({ slot: sv.slot, kind: sv.kind, game: sv.game, player: sv.player, amount: String(Number(sv.amount)), extra: true, saved: true });
     }
     rows.sort((a, b) => slotOrder(a.slot) - slotOrder(b.slot));
+    // the jackpots last: a Texas and an Omaha line, each saved one in its place (more than one each: all shown)
+    const jp = (r.rows || []).filter((x) => x.kind === "pgj");
+    for (const g of ["NLH", "PLO"]) {
+      const mine = jp.filter((x) => x.game === g);
+      if (!mine.length) rows.push({ ...pgjRows().find((x) => x.game === g), player: "" });
+      for (const sv of mine) rows.push({ slot: sv.slot, kind: "pgj", game: g, pgj: true, player: sv.player, amount: String(Number(sv.amount)), saved: true });
+    }
     if (state.draws?.day === day) { state.draws.rows = rows; state.draws.first = first; renderDraws(); }
   } catch (e) {
     if (state.draws) { state.draws.err = e.message; renderDraws(); }
@@ -1596,32 +1604,33 @@ function renderDraws() {
     ${topbar("draws")}
     <div class="statsHead">
       <div class="pnav"><button class="round" id="drPrev" title="The night before">‹</button><b>${esc(label)}</b><button class="round" id="drNext" title="The night after">›</button></div>
-      <button class="btn" id="drToday" style="margin-left:auto">Tonight</button>
+      <input type="date" id="drDate" value="${esc(d.day)}" max="${esc(gamingDay())}" style="margin-left:auto" title="Go to a day" />
+      <button class="btn" id="drToday">Tonight</button>
     </div>
     <div class="sgrid">
       <section class="card"><div class="cardHead"><h3>Draws</h3><span>the night that started this day${d.first ? ` · this week starts with ${GAME_NAME[d.first]}` : ""}</span></div>
       ${!d.rows ? `<div class="updated">${d.err ? `<span class="err">${esc(d.err)}</span>` : "Loading…"}</div>` : `
-        ${d.rows.length ? "" : `<div class="empty">No draws on a ${esc(new Date(d.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long" }))}. Add one below if there was.</div>`}
+        ${d.rows.some((x) => x.kind !== "pgj") ? "" : `<div class="hint" style="margin-bottom:8px">No tombola on a ${esc(new Date(d.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long" }))} — the Poker Game Jackpot below, or “+ Another draw”.</div>`}
         <div class="drRows">
-          ${d.rows.map((x, i) => `<div class="drow ${x.kind === "pgj" ? "pgj" : ""}">
-            ${x.extra ? `<input data-dr-slot="${i}" value="${esc(x.slot)}" placeholder="21:00" />` : `<span class="drTime">${esc(x.slot)}</span>`}
-            ${x.kind === "pgj" ? `<span class="pgjName">Poker Game Jackpot</span>` : gameSel(i, x.game)}
+          ${d.rows.map((x, i) => `<div class="drow ${x.kind === "pgj" && d.rows[i - 1]?.kind !== "pgj" ? "pgj" : ""}">
+            ${x.extra || x.pgj ? `<input data-dr-slot="${i}" value="${esc(x.slot)}" placeholder="${x.pgj ? "time" : "21:00"}" />` : `<span class="drTime">${esc(x.slot)}</span>`}
+            ${x.kind === "pgj" && !x.extraJ ? `<span class="pgjName">PGJ ${x.game === "PLO" ? "PLO · Omaha" : "NLH · Texas"}</span>` : x.extraJ ? `<select data-dr-game="${i}"><option value="NLH" ${x.game === "NLH" ? "selected" : ""}>PGJ NLH</option><option value="PLO" ${x.game === "PLO" ? "selected" : ""}>PGJ PLO</option></select>` : gameSel(i, x.game)}
             <input data-dr-player="${i}" placeholder="Winner" value="${esc(x.player)}" />
-            <input data-dr-amt="${i}" inputmode="decimal" placeholder="${x.kind === "pgj" ? CUR + " collected" : CUR}" value="${esc(x.amount)}" />
-            ${x.extra ? `<button class="round" data-dr-del="${i}" title="Remove this draw">×</button>` : `<span class="drOk" title="${x.saved ? "Saved" : ""}">${x.saved ? "✓" : ""}</span>`}
+            <input data-dr-amt="${i}" inputmode="decimal" placeholder="${x.kind === "pgj" ? CUR + " won" : CUR}" value="${esc(x.amount)}" />
+            ${x.extra || x.extraJ ? `<button class="round" data-dr-del="${i}" title="Remove this draw">×</button>` : `<span class="drOk" title="${x.saved ? "Saved" : ""}">${x.saved ? "✓" : ""}</span>`}
           </div>`).join("")}
         </div>
-        <button class="link" id="drAdd" style="align-self:flex-start;margin-top:8px">+ Another draw</button>
+        <div class="row" style="gap:16px;margin-top:8px"><button class="link" id="drAdd">+ Another draw</button><button class="link" id="drAddJ">+ Another jackpot</button></div>
         <div class="rtotal"><span>Paid out this night</span><span id="drTotal"></span></div>
         <div class="err" id="drErr">${esc(d.err)}</div>
         <div class="row" style="justify-content:center"><button class="btn gold" id="drSave">Save</button></div>
-        <div class="hint" style="margin-top:8px">A draw is kept once it has a winner. Poker Game Jackpot: ${CUR}1 from every pot over ${CUR}200, Sunday 08:00 to Sunday 08:00, drawn on Sunday at 01:00.</div>`}
+        <div class="hint" style="margin-top:8px">A draw is kept once it has a winner. Poker Game Jackpot (Texas and Omaha): ${CUR}1 from every pot over ${CUR}200, Sunday 08:00 to Sunday 08:00 — open on every day; the time can stay empty.</div>`}
       </section>
       <section class="card"><div class="cardHead"><h3>Winners</h3><span>the last five weeks</span></div>
         ${!hist ? `<div class="updated">Loading…</div>` : hist.length ? `<div class="drHist">${hist.map((h) => {
           const head = h.day !== lastDay ? `<div class="hrow day">${esc(new Date(h.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }))} · ${money(hist.filter((x) => x.day === h.day).reduce((a, x) => a + Number(x.amount), 0))}</div>` : "";
           lastDay = h.day;
-          return `${head}<div class="hrow"><span class="hd">${esc(new Date(h.day + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</span><span>${esc(h.slot)}</span><span>${h.kind === "pgj" ? "Jackpot" : esc(GAME_NAME[h.game] || "")}</span><span class="hp">${esc(h.player)}</span><b>${money(Number(h.amount))}</b></div>`;
+          return `${head}<div class="hrow"><span class="hd">${esc(new Date(h.day + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }))}</span><span>${esc(h.slot || "—")}</span><span>${h.kind === "pgj" ? `PGJ ${esc(h.game || "")}` : esc(GAME_NAME[h.game] || "")}</span><span class="hp">${esc(h.player)}</span><b>${money(Number(h.amount))}</b></div>`;
         }).join("")}</div>` : `<div class="empty">No draws saved yet.</div>`}
       </section>
     </div>`;
@@ -1629,6 +1638,7 @@ function renderDraws() {
   document.getElementById("drPrev").onclick = () => openDraws(shiftDay(d.day, -1));
   document.getElementById("drNext").onclick = () => openDraws(shiftDay(d.day, 1));
   document.getElementById("drToday").onclick = () => openDraws(gamingDay());
+  document.getElementById("drDate").onchange = (e) => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) openDraws(e.target.value); };
   if (!d.rows) return;
   showDrawTotal();
   document.querySelectorAll("[data-dr-amt], [data-dr-player]").forEach((el) => (el.oninput = showDrawTotal));
@@ -1638,6 +1648,11 @@ function renderDraws() {
     renderDraws();
     document.querySelector(`[data-dr-slot="${d.rows.length - 1}"]`)?.focus();
   };
+  document.getElementById("drAddJ").onclick = () => {
+    syncDraws();
+    d.rows.push({ slot: "", kind: "pgj", game: "NLH", pgj: true, extraJ: true, player: "", amount: "" });
+    renderDraws();
+  };
   document.querySelectorAll("[data-dr-del]").forEach((b) => (b.onclick = () => { syncDraws(); d.rows.splice(Number(b.dataset.drDel), 1); renderDraws(); }));
   document.getElementById("drSave").onclick = async () => {
     syncDraws();
@@ -1646,10 +1661,10 @@ function renderDraws() {
     for (const x of d.rows) {
       if (!x.player.trim()) continue;
       const slot = /^\d:\d\d$/.test(x.slot) ? "0" + x.slot : x.slot;
-      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(slot)) return err(`"${x.slot}" is not a time (21:00)`);
+      if (!(x.kind === "pgj" && slot === "") && !/^([01]\d|2[0-3]):[0-5]\d$/.test(slot)) return err(`"${x.slot}" is not a time (21:00)`);
       const n = numOf(x.amount);
       if (x.amount === "" || !(n >= 0)) return err(`${slot}: how much did ${x.player.trim()} win?`);
-      out.push({ slot, kind: x.kind, game: x.kind === "pgj" ? null : x.game, player: x.player.trim(), amount: n });
+      out.push({ slot, kind: x.kind, game: x.game, player: x.player.trim(), amount: n });
     }
     if (d.busy) return;
     d.busy = true;
