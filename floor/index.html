@@ -438,6 +438,49 @@
   .btn:hover, .round:hover, .seatN:hover, .dcell:hover { background: #262634; }
   * { scrollbar-color: #3a3324 transparent; }
   ::-webkit-scrollbar-thumb { background: #3a3324; }
+  /* ── Stats → Room by hour (Leo, 23.12) ── */
+  .rcell { min-height: 78px; position: relative; }
+  .rcell .rt { font: 300 24px/1.1 Jost, Inter, sans-serif; color: var(--text); }
+  .rcell .rt small { font: 400 11px Inter, sans-serif; color: var(--sec); }
+  .rcell .rmix { display: flex; gap: 2px; height: 5px; margin-top: auto; }
+  .rcell .rmix i { border-radius: 2px; }
+  .hours { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 16px; }
+  .hourBtn { flex: 1 1 62px; max-width: 110px; border: 1px solid var(--border); background: var(--card2); color: var(--text); border-radius: 12px; padding: 7px 8px; cursor: pointer; font: 400 15px/1.1 Jost, Inter, sans-serif; text-align: center; font-variant-numeric: tabular-nums; }
+  .hourBtn em { display: block; font: 500 11px/1.3 Inter, sans-serif; color: var(--sec); margin-top: 2px; white-space: nowrap; }
+  .hourBtn:hover { border-color: var(--gold); }
+  .hourBtn.on { background: var(--goldGrad); color: var(--ink); border-color: transparent; }
+  .hourBtn.on em { color: var(--ink); }
+  .hourBtn:focus-visible, .rgame:focus-visible, .dbar:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .ptable.lit { color: #0b0b12; border-color: rgba(255,255,255,.28); box-shadow: 0 0 26px color-mix(in srgb, var(--c) 45%, transparent), inset 0 0 0 2px rgba(255,255,255,.25); }
+  .ptable.lit:hover { border-color: #fff; }
+  .ptable.lit .pname { font-weight: 700; }
+  .ptable.dark { cursor: default; opacity: .75; }
+  .ptable.dark:hover { transform: none; border-color: #2b2519; }
+  .ptable.dim { opacity: .22; }
+  .rgames { display: flex; flex-direction: column; gap: 8px; }
+  .rgame { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border-radius: 14px; border: 1px solid transparent; background: var(--card2); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .rgame:hover, .rgame.on { border-color: var(--c); }
+  .rgame .swatch { background: var(--c); color: #0b0b12; }
+  .rgame b { display: block; font-size: 13px; }
+  .rgame span span { color: var(--sec); font-size: 12px; }
+  .dchart { display: flex; align-items: flex-end; gap: 2px; padding-top: 4px; }
+  .dbar { flex: 1 1 0; min-width: 0; border: 0; background: none; color: var(--sec); cursor: pointer; padding: 0; font: 500 11px/1.35 Inter, sans-serif; font-variant-numeric: tabular-nums; }
+  .dbar .plot { height: 150px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid var(--border); }
+  .dbar .plot b { font: 400 17px/1.3 Jost, Inter, sans-serif; color: var(--text); }
+  .dbar .plot i { display: block; width: min(34px, 78%); border-radius: 4px 4px 0 0; background: #6b5527; }
+  .dbar:hover .plot i { background: #a37f35; }
+  .dbar.on .plot i { background: var(--goldGrad); }
+  .dbar.on, .dbar.on .plot b { color: var(--gold); }
+  .dbar .hh { display: block; margin-top: 6px; color: var(--text); }
+  .dbar.on .hh { color: var(--gold); }
+  .rnote .gdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+  .rnote { color: var(--sec); font-size: 12px; line-height: 1.5; margin-top: 12px; }
+  @media (max-width: 700px) {
+    .rcell { min-height: 58px; }
+    .rcell .rt { font-size: 18px; } .rcell .rt small { display: none; } .rcell .ds { display: none; }
+    .hours { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; } .hourBtn { flex: none; }
+    .dchart { overflow-x: auto; } .dbar { flex: 0 0 34px; }
+  }
 </style>
 </head>
 <body>
@@ -1306,7 +1349,7 @@ function periodLabel(p, a) {
   const o = { day: "numeric", month: "short" };
   return `${f.toLocaleDateString("en-GB", o)} – ${t.toLocaleDateString("en-GB", { ...o, year: "numeric" })}`;
 }
-const statsOf = () => (state.stats ||= { period: "month", anchor: new Date(), data: null, err: "" });
+const statsOf = () => (state.stats ||= { mode: "rake", period: "month", anchor: new Date(), data: null, err: "" });
 
 async function loadStats() {
   const s = statsOf();
@@ -1375,8 +1418,193 @@ function calendar(s, perDay) {
   return `<div class="cal">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="dow">${d}</div>`).join("")}${cells.join("")}</div>`;
 }
 
+// Rake | Room by hour: the two pages of Stats
+const statsTabs = (mode) => `<div class="seg"><button class="${mode === "rake" ? "on" : ""}" data-smode="rake">Rake</button><button class="${mode === "room" ? "on" : ""}" data-smode="room">Room by hour</button></div>`;
+function bindStatsTabs() {
+  document.querySelectorAll("[data-smode]").forEach((b) => (b.onclick = () => { statsOf().mode = b.dataset.smode; roomOf().day = null; reloadStats(); }));
+}
+
+// ── Room by hour (Leo, 23.12): a calendar; a day opens hour by hour — which tables were open, cash in
+// one colour and every tournament in its own, and how many dealers they took: 4 for every 3 tables ──
+const roomOf = () => (state.room ||= { anchor: new Date(), data: null, err: "", day: null, hour: null, focus: null });
+const dealersFor = (tables) => Math.ceil((tables * 4) / 3);
+// the order keeps neighbours apart for colour-blind eyes too (checked); past seven a tournament is grey
+const CASH_COLOR = "#d19a1c";
+const ROOM_COLORS = ["#338ced", "#e24d8b", "#0aac23", "#9887ef", "#e76624", "#00a888", "#eb6263"];
+const HOUR = 3600000;
+const hm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const nTables = (n) => `${n} table${n === 1 ? "" : "s"}`;
+const nDealers = (n) => `${n} dealer${n === 1 ? "" : "s"}`;
+
+async function loadRoom() {
+  const r = roomOf();
+  const [f, t] = periodRange("month", r.anchor);
+  const want = ymd(f);
+  r.err = "";
+  try {
+    const d = await floor("POST", { action: "room-log", venueId: state.venue, from: ymd(f), to: ymd(t) });
+    if (ymd(periodRange("month", roomOf().anchor)[0]) !== want) return; // another month was asked for meanwhile
+    r.data = d;
+  } catch (e) { r.data = null; r.err = e.message || String(e); }
+}
+
+// one gaming day (noon to noon): each hour at its busiest moment, so a table open for only part of an
+// hour is not lost, and one that closed is never added to the one that opened after it
+function roomDay(day) {
+  const d = roomOf().data;
+  const [y, m, dd] = day.split("-").map(Number);
+  const from = +new Date(y, m - 1, dd, 12), to = Math.min(+new Date(y, m - 1, dd + 1, 12), Date.now());
+  const list = [];
+  for (const c of d?.cash || []) list.push({ no: c.t, key: "cash", label: limitName(c), a: Date.parse(c.a), z: c.z ? Date.parse(c.z) : Infinity });
+  for (const t of d?.tour || []) list.push({ no: t.t, key: t.id, label: shortName(t.name), a: Date.parse(t.a), z: t.z ? Date.parse(t.z) : Infinity, est: t.est });
+  const on = list.filter((x) => x.a < to && x.z > from).sort((a, b) => a.a - b.a);
+  const color = new Map([["cash", CASH_COLOR]]);
+  for (const x of on) if (!color.has(x.key)) color.set(x.key, ROOM_COLORS[color.size - 1] || "#8d8a80");
+  // the tables open at one moment; a number in both logs is the one opened last
+  const at = (ms) => { const at = new Map(); for (const x of on) if (x.a <= ms && x.z > ms) at.set(x.no, x); return at; };
+  const hours = [];
+  for (let h = from; h < to; h += HOUR) {
+    let best = null;
+    for (const ms of [h, ...on.map((x) => x.a).filter((a) => a > h && a < Math.min(h + HOUR, to))]) {
+      const tables = at(ms);
+      if (!best || tables.size > best.tables.size) best = { h, ms, tables };
+    }
+    hours.push(best);
+  }
+  const used = hours.map((x) => x.tables.size > 0);
+  const cut = hours.slice(used.indexOf(true) < 0 ? hours.length : used.indexOf(true), used.lastIndexOf(true) + 1);
+  const peak = cut.reduce((a, x) => (!a || x.tables.size > a.tables.size ? x : a), null);
+  const seen = new Set(on.filter((x) => x.key === "cash").map((x) => x.no));
+  const missing = [...new Set((d?.raked || []).filter((x) => x.day === day && !seen.has(x.table_no)).map((x) => x.table_no))].sort((a, b) => a - b);
+  return { hours: cut, peak, color, est: on.some((x) => x.est), missing };
+}
+const countKey = (tables, cash) => [...tables.values()].filter((x) => (x.key === "cash") === cash).length;
+
+function roomCalendar() {
+  const r = roomOf();
+  const [f, t] = periodRange("month", r.anchor);
+  const today = gamingDay();
+  const cells = [];
+  for (let i = 0; i < (f.getDay() + 6) % 7; i++) cells.push(`<div class="dcell off"></div>`);
+  for (let d = new Date(f); d <= t; d.setDate(d.getDate() + 1)) {
+    const k = ymd(d), future = k > today;
+    const x = future || !r.data ? null : roomDay(k);
+    const p = x?.peak, c = p ? countKey(p.tables, true) : 0, n = p ? p.tables.size : 0;
+    cells.push(`<button class="dcell rcell ${p ? "" : "future"} ${k === today ? "today" : ""}" ${p ? `data-rday="${k}" title="Busiest at ${hm(p.ms)}: ${c} cash, ${n - c} tournament"` : "disabled"}>
+      <span class="dn">${d.getDate()}</span>
+      ${p ? `<span class="rt">${n} <small>table${n === 1 ? "" : "s"}</small></span><span class="ds">${nDealers(dealersFor(n))}</span>
+      <span class="rmix">${c ? `<i style="flex:${c};background:${CASH_COLOR}"></i>` : ""}${n - c ? `<i style="flex:${n - c};background:${ROOM_COLORS[0]}"></i>` : ""}</span>` : ""}
+    </button>`);
+  }
+  return `<div class="cal">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => `<div class="dow">${d}</div>`).join("")}${cells.join("")}</div>`;
+}
+
+function roomTable(no, tables, color, style = "", cls = "") {
+  const x = tables.get(no), r = roomOf();
+  if (!x) return `<div class="ptable dark ${cls}" style="${style}"><span class="pno">${no}</span></div>`;
+  const dim = r.focus && r.focus !== x.key ? "dim" : "";
+  return `<button class="ptable lit ${dim} ${cls}" data-rkey="${esc(x.key)}" title="Table ${no} · ${esc(x.label)} · ${x.est ? "about " : ""}${hm(x.a)}–${x.z === Infinity ? "still open" : hm(x.z)}" style="${style}--c:${color.get(x.key)};background:${color.get(x.key)}">
+    <span class="pno">${no}</span><span class="pname">${esc(x.label)}</span></button>`;
+}
+
+function renderRoom() {
+  const r = roomOf(), s = statsOf();
+  if (!r.day) {
+    const since = r.data?.since ? new Date(r.data.since) : null;
+    $app.innerHTML = `
+      ${topbar("stats")}
+      <div class="statsHead">${statsTabs(s.mode)}
+        <div class="pnav"><button class="round" id="rPrev" title="Before">‹</button><b>${esc(periodLabel("month", r.anchor))}</b><button class="round" id="rNext" title="After">›</button></div>
+      </div>
+      ${r.err ? `<div class="err">${esc(r.err)}</div>` : ""}
+      <section class="card"><div class="cardHead"><h3>Days</h3><span>the most tables open at once, and the dealers they took · tap a day to see it hour by hour</span></div>
+        ${!r.data && !r.err ? `<div class="empty">Loading…</div>` : roomCalendar()}
+        <div class="rnote"><i class="gdot" style="background:${CASH_COLOR}"></i> cash &nbsp; <i class="gdot" style="background:${ROOM_COLORS[0]}"></i> tournaments${since ? ` · recorded since ${since.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : ""}</div>
+      </section>`;
+    bindTopbar(); bindStatsTabs();
+    const go = (dir) => { r.anchor = shiftAnchor("month", r.anchor, dir); r.data = null; reloadStats(); };
+    document.getElementById("rPrev").onclick = () => go(-1);
+    document.getElementById("rNext").onclick = () => go(1);
+    document.querySelectorAll("[data-rday]").forEach((b) => (b.onclick = () => openRoomDay(b.dataset.rday)));
+    return;
+  }
+
+  const x = roomDay(r.day);
+  const now = x.hours.find((h) => h.h === r.hour) || x.peak;
+  const tables = now?.tables || new Map();
+  const cash = countKey(tables, true), n = tables.size;
+  const games = new Map();
+  for (const [no, t] of [...tables].sort((a, b) => a[0] - b[0])) {
+    const g = games.get(t.key) || { label: t.key === "cash" ? "Cash games" : t.label, nos: [], kinds: new Map() };
+    g.nos.push(no); g.kinds.set(t.label, (g.kinds.get(t.label) || 0) + 1);
+    games.set(t.key, g);
+  }
+  if (r.focus && !games.has(r.focus)) r.focus = null;
+  const order = [...x.color.keys()].filter((k) => games.has(k));
+  const span = now ? `${hm(now.h)}–${hm(now.h + HOUR)}` : "";
+  const max = Math.max(1, ...x.hours.map((h) => dealersFor(h.tables.size)));
+  const B = PLAN_BOX, onPlan = new Set(ROOM_PLAN.map((p) => p.no));
+  const others = [...tables.keys()].filter((no) => !onPlan.has(no)).sort((a, b) => a - b);
+  const plan = usePlan() ? `<div class="planBox"><div class="plan">
+      ${ROOM_WALLS.map((w) => `<div class="wall" style="left:${pct(w.x - B.x, B.w)};top:${pct(w.y - B.y, B.h)};width:${pct(w.w, B.w)};height:${pct(w.h, B.h)}"></div>`).join("")}
+      ${ROOM_SPOTS.map((p) => `<div class="spot" style="left:${pct(p.x - B.x, B.w)};top:${pct(p.y - B.y, B.h)}">${p.t}</div>`).join("")}
+      ${ROOM_PLAN.map((p) => {
+        const w = p.dir === "h" ? PLAN_LONG : PLAN_SHORT, h = p.dir === "h" ? PLAN_SHORT : PLAN_LONG;
+        return roomTable(p.no, tables, x.color, `left:${pct(p.x - w / 2 - B.x, B.w)};top:${pct(p.y - h / 2 - B.y, B.h)};width:${pct(w, B.w)};height:${pct(h, B.h)};`, p.dir === "v" ? "v" : "");
+      }).join("")}
+    </div>${others.length ? `<div class="others"><span class="hint">Not on the plan:</span>${others.map((no) => roomTable(no, tables, x.color)).join("")}</div>` : ""}</div>`
+    : `<div class="room">${[...new Set([...onPlan, ...others])].sort((a, b) => a - b).map((no) => roomTable(no, tables, x.color)).join("")}</div>`;
+
+  $app.innerHTML = `
+    ${topbar("stats")}
+    <div class="statsHead">${statsTabs(s.mode)}
+      <button class="btn" id="rBack">‹ Calendar</button>
+      <div class="pnav"><button class="round" id="dPrev" title="The day before">‹</button><b>${esc(new Date(r.day + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}</b><button class="round" id="dNext" title="The day after" ${r.day >= gamingDay() ? "disabled" : ""}>›</button></div>
+    </div>
+    ${r.err ? `<div class="err">${esc(r.err)}</div>` : ""}
+    ${!r.data && !r.err ? `<div class="updated">Loading…</div>` : !now ? `<section class="card"><div class="empty">No table was open that day.</div></section>` : `
+    <div class="hours">${x.hours.map((h) => `<button class="hourBtn ${h === now ? "on" : ""}" data-hour="${h.h}">${hm(h.h)}<em>${nTables(h.tables.size)}</em></button>`).join("")}</div>
+    <div class="dash">
+      <div class="col">
+        <section class="card"><div class="cardHead"><h3>${span}</h3><span>${n ? `the busiest moment of the hour, ${hm(now.ms)}` : "no table open"}</span></div>${plan}</section>
+      </div>
+      <div class="col">
+        <div class="kpi pink"><small>Dealers needed</small><b>${dealersFor(n)}</b><em>${nTables(n)} · 4 dealers for every 3</em></div>
+        <section class="card"><div class="cardHead"><h3>Open tables</h3><span>${cash} cash · ${n - cash} tournament</span></div>
+          <div class="rgames">${order.map((k) => { const g = games.get(k); return `<button class="rgame ${r.focus === k ? "on" : ""}" data-rkey="${esc(k)}" style="--c:${x.color.get(k)}"><span class="swatch">${g.nos.length}</span>
+            <span><b>${esc(g.label)}</b><span>${k === "cash" ? [...g.kinds].map(([l, c]) => `${c} × ${esc(l)}`).join(", ") + "<br>" : ""}${g.nos.map((no) => "T" + no).join(", ")}</span></span></button>`; }).join("") || `<div class="empty">No table open in this hour.</div>`}</div>
+        </section>
+      </div>
+    </div>
+    <section class="card" style="margin-top:16px"><div class="cardHead"><h3>Dealers by hour</h3><span>the most: ${dealersFor(x.peak.tables.size)} at ${hm(x.peak.ms)} (${nTables(x.peak.tables.size)}) · tap an hour to see its tables</span></div>
+      <div class="dchart">${x.hours.map((h) => { const k = h.tables.size, v = dealersFor(k), c = countKey(h.tables, true); return `<button class="dbar ${h === now ? "on" : ""}" data-hour="${h.h}" title="${hm(h.h)}–${hm(h.h + HOUR)}: ${nTables(k)} (${c} cash, ${k - c} tournament), ${nDealers(v)}">
+        <span class="plot"><b>${v}</b><i style="height:${((v / max) * 120).toFixed(0)}px"></i></span><span class="hh">${hm(h.h).slice(0, 2)}</span>${k} t.</button>`; }).join("")}</div>
+      <div class="rnote">Over each bar: the dealers. Under it: the hour and its open tables.
+        ${x.est ? `<br>≈ The tournament tables of this day were worked out afterwards from the players' seats, so their opening and closing times are approximate.` : ""}
+        ${x.missing.length ? `<br>Rake was also entered for table${x.missing.length === 1 ? "" : "s"} ${x.missing.join(", ")}, but the panel never had ${x.missing.length === 1 ? "it" : "them"} open that day, so ${x.missing.length === 1 ? "it is" : "they are"} not counted here.` : ""}</div>
+    </section>`}`;
+  bindTopbar(); bindStatsTabs();
+  // on a phone both strips scroll: keep the chosen hour in sight
+  document.querySelectorAll(".hourBtn.on, .dbar.on").forEach((b) => { const q = b.parentElement; q.scrollLeft = b.offsetLeft - q.offsetLeft - (q.clientWidth - b.offsetWidth) / 2; });
+  document.getElementById("rBack").onclick = () => { r.day = null; r.focus = null; renderRoom(); };
+  const near = (dir) => { const d = new Date(r.day + "T12:00"); d.setDate(d.getDate() + dir); openRoomDay(ymd(d)); };
+  document.getElementById("dPrev").onclick = () => near(-1);
+  document.getElementById("dNext").onclick = () => near(1);
+  document.querySelectorAll("[data-hour]").forEach((b) => (b.onclick = () => { r.hour = Number(b.dataset.hour); renderRoom(); }));
+  document.querySelectorAll("[data-rkey]").forEach((b) => (b.onclick = () => { r.focus = r.focus === b.dataset.rkey ? null : b.dataset.rkey; renderRoom(); }));
+}
+// a day opens at its busiest hour; one in another month brings that month
+async function openRoomDay(day) {
+  const r = roomOf();
+  r.day = day; r.hour = null; r.focus = null;
+  const a = new Date(day + "T12:00");
+  if (a.getMonth() !== r.anchor.getMonth() || a.getFullYear() !== r.anchor.getFullYear()) { r.anchor = a; r.data = null; return reloadStats(); }
+  renderRoom();
+}
+
 function renderStats() {
   const s = statsOf();
+  if (s.mode === "room") return renderRoom();
   const d = s.data;
   const owner = !!d?.owner;
   const cash = owner ? d.cash || [] : [];
@@ -1445,7 +1673,7 @@ function renderStats() {
 
   $app.innerHTML = `
     ${topbar("stats")}
-    <div class="statsHead">
+    <div class="statsHead">${statsTabs(s.mode)}
       <div class="seg">${["week", "month", "year"].map((p) => `<button class="${s.period === p ? "on" : ""}" data-period="${p}">${p}</button>`).join("")}</div>
       <div class="pnav"><button class="round" id="pPrev" title="Before">‹</button><b>${esc(periodLabel(s.period, s.anchor))}</b><button class="round" id="pNext" title="After">›</button></div>
       <button class="btn gold" id="fillToday" style="margin-left:auto">+ Cash rake for ${esc(new Date(gamingDay() + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}</button>
@@ -1475,6 +1703,7 @@ function renderStats() {
     </div>
     ${state.rake ? rakeModalHtml() : ""}`;
   bindTopbar();
+  bindStatsTabs();
   document.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { s.period = b.dataset.period; s.anchor = new Date(); reloadStats(); }));
   document.getElementById("pPrev").onclick = () => { s.anchor = shiftAnchor(s.period, s.anchor, -1); reloadStats(); };
   document.getElementById("pNext").onclick = () => { s.anchor = shiftAnchor(s.period, s.anchor, 1); reloadStats(); };
@@ -1486,6 +1715,12 @@ function renderStats() {
   if (state.rake) bindRakeModal();
 }
 async function reloadStats() {
+  if (statsOf().mode === "room") {
+    renderRoom();
+    await loadRoom();
+    if (state.view === "stats" && statsOf().mode === "room") renderRoom();
+    return;
+  }
   statsOf().data = null;
   renderStats();
   await loadStats();
@@ -2024,7 +2259,7 @@ let planWas = usePlan();
 window.addEventListener("resize", () => {
   if (usePlan() === planWas) return;
   planWas = usePlan();
-  if (state.venue && state.view === "cash" && !state.modal) render();
+  if (state.venue && (state.view === "cash" || (state.view === "stats" && statsOf().mode === "room")) && !state.modal) render();
 });
 
 setInterval(async () => {
