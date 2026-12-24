@@ -483,7 +483,7 @@
   }
   /* ── Schedule: the month and the dealers' rota (Leo, 24.12) ── */
   .schedScroll { overflow-x: auto; margin: 0 -6px; padding: 0 6px 6px; }
-  .sched { border-collapse: separate; border-spacing: 2px; width: 100%; font-variant-numeric: tabular-nums; }
+  .sched { border-collapse: separate; border-spacing: 0 2px; width: 100%; font-variant-numeric: tabular-nums; }
   .sched th { font: 500 13px Inter, sans-serif; color: var(--text); text-align: left; white-space: nowrap; }
   .sched tr > th:first-child { position: sticky; left: 0; z-index: 2; background: #0c0c13; padding: 0 14px 0 6px; min-width: 190px; }
   .sched thead th { text-align: center; font: 400 15px Jost, Inter, sans-serif; color: var(--sec); padding: 2px 0 6px; min-width: 34px; }
@@ -492,7 +492,11 @@
   .sched thead th.today { color: var(--ink); background: var(--goldGrad); border-radius: 8px; }
   .sched thead th.today em { color: var(--ink); }
   .sched .gr th { font: 400 12px Jost, Inter, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); padding-top: 14px; padding-bottom: 4px; }
-  .sched td { padding: 0; }
+  .sched td { padding: 1px; }
+  /* the rows take turns, gold and navy, as green and white in the sheet */
+  .sched .bandA > td { background: #2a2312; } .sched tr.bandA > th:first-child { background: #2a2312; }
+  .sched .bandB > td { background: #13142b; } .sched tr.bandB > th:first-child { background: #13142b; }
+  .sched tr[class*=band] > th:first-child { border-radius: 9px 0 0 9px; } .sched tr[class*=band] > td:last-child { border-radius: 0 9px 9px 0; }
   .sc, .rc { display: block; width: 100%; min-width: 34px; height: 32px; border: 1px solid transparent; border-radius: 8px; padding: 0; cursor: pointer; background: var(--card2); color: var(--sec); font: 500 14px Inter, sans-serif; position: relative; }
   .sc.in { background: color-mix(in srgb, var(--c) 24%, #12121b); color: var(--c); font-weight: 700; }
   .sc.off, .sc.none { background: rgba(255,255,255,.025); color: var(--muted); }
@@ -550,8 +554,11 @@
   .sched.rota thead th { min-width: 58px; font-size: 14px; }
   .sched.rota { width: auto; }
   .rc { height: 36px; min-width: 58px; color: var(--muted); background: rgba(255,255,255,.025); }
-  .rc.at { background: #2b2412; color: var(--gold); font: 400 17px Jost, Inter, sans-serif; }
+  .rc.at { background: #5b471b; color: #ffe9b5; font: 400 17px Jost, Inter, sans-serif; }
   .rc.brk { color: #9aa3dc; background: rgba(60,72,180,.14); font-size: 12px; }
+  .rc.out { background: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 4px, transparent 4px 9px); opacity: .55; }
+  .sched.rota thead th.hour { color: var(--text); }
+  .sched.rota td.hour { box-shadow: -2px 0 0 rgba(233,199,118,.22); }
   .rc.bad { background: #57201f; color: #ffc9c4; border-color: var(--danger); }
   .rc.past, .sched thead th.past { opacity: .45; }
   .sched .tot.miss th, .sched .tot.miss td { color: var(--danger); font-size: 12px; white-space: normal; }
@@ -2269,7 +2276,7 @@ const SHIFT_HOURS = [7, 15, 16, 17, 18, 19, 20];
 const SHIFT_LEN = 12; // hours (Leo, 24.12)
 const shiftTint = { 7: "#f0d999", 15: "#9fd3c7", 16: "#8fc7a9", 17: "#e9c776", 18: "#e0a05a", 19: "#aeb6e6", 20: "#c49be0" };
 const shiftColor = (v) => shiftTint[v] || "#c9c2b2";
-const ROLE_NAME = { manager: "Tournament directors", floor: "Supervisors", dealer: "Dealers" };
+const ROLE_NAME = { room: "Poker Room Manager", manager: "Tournament Director", floor: "Supervisors", dealer: "Dealers" };
 const PHONE_NOTE = {
   ok: "Gets the rota on the phone",
   "no-card": "No card number on the schedule yet: the rota cannot reach this dealer",
@@ -2349,7 +2356,7 @@ function renderMonth() {
   const s = schedOf(), d = s.data;
   const old = document.querySelector(".schedScroll"), left = old ? old.scrollLeft : null;
   const days = monthDays();
-  const groups = d ? [["manager", null], ["floor", null], ["dealer", 1], ["dealer", 2]].map(([role, crew]) => [`${ROLE_NAME[role]}${crew ? ` · group ${crew}` : ""}`, d.people.filter((p) => p.role === role && (!crew || (p.crew || 1) === crew))]).filter((g) => g[1].length) : [];
+  const groups = d ? [["room", null], ["manager", null], ["floor", null], ["dealer", 1], ["dealer", 2]].map(([role, crew]) => [`${ROLE_NAME[role]}${crew ? ` · group ${crew}` : ""}`, d.people.filter((p) => p.role === role && (!crew || (p.crew || 1) === crew))]).filter((g) => g[1].length) : [];
   const unreached = d ? d.people.filter((p) => p.role === "dealer" && p.active && p.phone !== "ok").length : 0;
   $app.innerHTML = `
     ${topbar("schedule")}
@@ -2364,7 +2371,7 @@ function renderMonth() {
       <div class="schedScroll ${s.paint != null ? "painting" : ""}"><table class="sched">
         <thead><tr><th></th>${days.map((x) => { const w = new Date(x + "T12:00"); return `<th class="${[0, 6].includes(w.getDay()) ? "we" : ""} ${x === ymd(new Date()) ? "today" : ""}"><em>${w.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2)}</em>${w.getDate()}</th>`; }).join("")}${d.hours ? `<th title="Hours to give back"><em>hours</em>owed</th>` : ""}</tr></thead>
         ${groups.map(([label, people]) => `<tbody><tr class="gr"><th>${esc(label)}</th><td colspan="${days.length + (d.hours ? 1 : 0)}"></td></tr>
-          ${people.map((p) => `<tr class="${p.active ? "" : "left"}"><th>${phoneDot(p)}${d.owner ? `<button class="pname2" data-person="${p.id}" title="Name, group and card number">${esc(p.name)}</button>` : esc(p.name)}</th>${days.map((x) => { const c = shiftCell(p.id, x); return `<td><button class="sc ${c.cls}" data-c="${p.id}|${x}" title="${esc(c.title)}" style="--c:${c.color}">${c.html}</button></td>`; }).join("")}${d.hours ? (() => { const h = owedBy(p.id); return `<td><button class="hr ${h < 0 ? "neg" : ""}" data-hr="${p.id}" title="Hours to give back: tap to add">${h ? hoursText(h) : "·"}</button></td>`; })() : ""}</tr>`).join("")}</tbody>`).join("")}
+          ${people.map((p, n) => `<tr class="${n % 2 ? "bandB" : "bandA"} ${p.active ? "" : "left"}"><th>${phoneDot(p)}${d.owner ? `<button class="pname2" data-person="${p.id}" title="Name, group and card number">${esc(p.name)}</button>` : esc(p.name)}</th>${days.map((x) => { const c = shiftCell(p.id, x); return `<td><button class="sc ${c.cls}" data-c="${p.id}|${x}" title="${esc(c.title)}" style="--c:${c.color}">${c.html}</button></td>`; }).join("")}${d.hours ? (() => { const h = owedBy(p.id); return `<td><button class="hr ${h < 0 ? "neg" : ""}" data-hr="${p.id}" title="Hours to give back: tap to add">${h ? hoursText(h) : "·"}</button></td>`; })() : ""}</tr>`).join("")}</tbody>`).join("")}
         <tbody id="schedTot">${monthTotals(days)}</tbody>
       </table></div>
       <div class="rnote"><i class="pdot ok"></i> gets the rota on the phone &nbsp; <i class="pdot no-card"></i> not yet${unreached ? ` (${unreached} dealer${unreached === 1 ? "" : "s"}: ${d.owner ? "tap the name and add the card number" : "the owner adds the card number"}; the dealer also needs the app with that card verified)` : ""} &nbsp; <i class="chdot"></i> changed by hand</div>`}
@@ -2446,7 +2453,7 @@ function schedModalHtml() {
   if (m.kind === "person") return `<div class="overlay"><div class="modal">
     <div class="mhead"><div class="mtitle">${m.id ? "Person" : "New person"}</div><button class="mclose" id="smClose">×</button></div>
     <label class="fld">Name<input id="pnName" value="${esc(m.name)}" maxlength="60" /></label>
-    <label class="fld">Role<select id="pnRole">${[["dealer1", "Dealer · group 1"], ["dealer2", "Dealer · group 2"], ["floor", "Supervisor"], ["manager", "Tournament director"]].map(([v, l]) => `<option value="${v}" ${v === (m.role === "dealer" ? "dealer" + (m.crew || 1) : m.role) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="fld">Role<select id="pnRole">${[["dealer1", "Dealer · group 1"], ["dealer2", "Dealer · group 2"], ["floor", "Supervisor"], ["manager", "Tournament Director"], ["room", "Poker Room Manager"]].map(([v, l]) => `<option value="${v}" ${v === (m.role === "dealer" ? "dealer" + (m.crew || 1) : m.role) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
     <label class="fld">Casino card number<input id="pnCard" inputmode="numeric" value="${esc(m.card)}" placeholder="the number on the Palms card" /></label>
     <div class="hint">${m.id && m.role === "dealer" ? esc(PHONE_NOTE[m.phone]) + ". " : ""}The rota goes to the Palms Card in the app that is verified with this number.</div>
     ${m.id ? `<label class="chk"><input type="checkbox" id="pnGone" ${m.active ? "" : "checked"} /> No longer works here (past months stay)</label>` : ""}
@@ -2513,14 +2520,14 @@ function bindSchedModal() {
 // ── the rota ──
 // Who deals where in each stretch. Whoever has dealt longest without a break rests; the others move
 // on to the next table. With 4 dealers for every 3 tables nobody deals more than three in a row.
-function fillRota(cols, from, tables, dealers, cells) {
+function fillRota(cols, from, tables, dealers, cells, end = cols.length) {
   const st = new Map(dealers.map((d) => [d.id, { run: 0, all: 0, last: null }]));
   const note = (c, i, d) => {
     const x = st.get(d.id), t = cells.get(`${d.id}|${i}`), len = c.z - c.a;
     if (typeof t === "number") { x.run += len; x.all += len; x.last = t; } else { x.run = 0; x.last = null; }
   };
   for (let i = 0; i < from; i++) for (const d of dealers) note(cols[i], i, d);
-  for (let i = from; i < cols.length; i++) {
+  for (let i = from; i < end; i++) {
     const c = cols[i], at = (d) => tables.indexOf(st.get(d.id).last);
     const here = dealers.filter((d) => d.from <= c.a && d.to >= c.z);
     const rest = Math.max(0, here.length - tables.length);
@@ -2546,7 +2553,7 @@ function gameAt(no) {
 const draftKey = (day) => `palms-rota-draft:${state.venue}:${day}`;
 function saveDraft(r) {
   r.dirty = true;
-  try { localStorage.setItem(draftKey(r.day), JSON.stringify({ rev: r.rev, cols: r.cols, cells: [...r.cells], notes: r.notes, tables: [...r.tables], extra: [...r.extra] })); } catch {}
+  try { localStorage.setItem(draftKey(r.day), JSON.stringify({ v: 2, every: r.every, rev: r.rev, cols: r.cols, cells: [...r.cells], notes: r.notes, tables: [...r.tables], extra: [...r.extra] })); } catch {}
 }
 async function openRota(day) {
   const s = schedOf();
@@ -2560,16 +2567,18 @@ async function openRota(day) {
     r.shift = new Map(d.shifts.map((x) => [x.p, x.v]));
     r.rev = d.rota?.rev || 0; r.at = d.rota?.confirmed_at || null; r.notes = d.rota?.notes || {};
     r.cols = (d.rota?.cols || []).map((c) => ({ a: +new Date(c.a), z: +new Date(c.z) }));
-    for (const x of d.slots) { const i = r.cols.findIndex((c) => c.a === x.a); if (i >= 0) { r.cells.set(`${x.p}|${i}`, x.t ?? "B"); if (x.t) r.tables.add(x.t); r.extra.add(x.p); } }
+    if (r.cols.length) { const l = r.cols[r.cols.length - 1]; r.every = l.z - l.a <= 20 * 60000 ? 20 : 30; } // as it was confirmed
+    const before = r.cols.length;
+    wholeDay(r);
+    const at = new Map(r.cols.map((c, i) => [c.a, i]));
+    for (const x of d.slots) { const i = at.get(x.a); if (before && i != null) { r.cells.set(`${x.p}|${i}`, x.t ?? "B"); if (x.t) r.tables.add(x.t); r.extra.add(x.p); } }
     // a rota begun here and not confirmed yet comes back, unless someone confirmed another since
     const dr = JSON.parse(localStorage.getItem(draftKey(day)) || "null");
-    if (dr && dr.rev === r.rev) Object.assign(r, { cols: dr.cols, cells: new Map(dr.cells), notes: dr.notes, tables: new Set(dr.tables), extra: new Set(dr.extra), dirty: true });
+    if (dr && dr.v === 2 && dr.rev === r.rev) Object.assign(r, { every: dr.every, cols: dr.cols, cells: new Map(dr.cells), notes: dr.notes, tables: new Set(dr.tables), extra: new Set(dr.extra), dirty: true });
     else if (dr) localStorage.removeItem(draftKey(day));
     if (!r.tables.size && day === rotaToday()) for (const no of rotaTableNos(r)) if (gameAt(no)) r.tables.add(no);
-    const starts = [...r.shift].filter(([p, v]) => v !== "X" && Number(v) > 7 && r.people.some((x) => x.id === p)).map(([, v]) => Number(v));
-    const step = r.every * 60000, soon = Math.ceil(Date.now() / step) * step;
-    const from = day === rotaToday() ? Math.min(soon, rotaEnd(day) - step) : rotaAt(day, `${starts.length ? Math.min(...starts) : 17}:00`);
-    r.from = hm(from); r.to = hm(Math.min(from + 4 * HOUR, rotaEnd(day)));
+    const start = day === rotaToday() ? Date.now() : rotaEvening(r), i = Math.max(0, r.cols.findIndex((c) => c.a >= start));
+    r.from = r.cols[i]?.a; r.to = r.cols.find((c) => c.z >= r.from + 4 * HOUR)?.z ?? rotaEnd(day);
   } catch (e) { r.err = e.message || String(e); }
   if (state.view === "schedule" && s.mode === "rota" && s.rota === r) renderRota();
 }
@@ -2580,24 +2589,52 @@ function rotaDealers(r) {
     .map((p) => { const v = r.shift.get(p.id), h = v && v !== "X" ? Number(v) : null; const from = h == null ? rotaAt(r.day, "07:00") : rotaAt(r.day, `${h}:00`); return { ...p, h, from, to: h == null ? rotaEnd(r.day) : from + SHIFT_LEN * HOUR }; })
     .sort((a, b) => (a.h ?? 99) - (b.h ?? 99) || a.sort - b.sort);
 }
-// every ten minutes, from 07:00 round to 06:50 (always 24-hour, whatever Windows is set to)
-const rotaTimes = (cur) => { const all = Array.from({ length: 144 }, (_, i) => `${String((7 + Math.floor(i / 6)) % 24).padStart(2, "0")}:${String((i % 6) * 10).padStart(2, "0")}`); return (all.includes(cur) ? all : [cur, ...all]).map((t) => `<option ${t === cur ? "selected" : ""}>${t}</option>`).join(""); };
-function rotaSpan(r) {
-  const a = rotaAt(r.day, r.from || "17:00"); let z = rotaAt(r.day, r.to || "21:00");
-  if (z <= a) z += 24 * HOUR;
-  return [a, Math.min(z, rotaEnd(r.day))];
+// when the first dealer of the evening starts (the 7:00 shift is alone until then)
+function rotaEvening(r) {
+  const s = rotaDealers(r).filter((d) => d.h != null && d.h !== 7).map((d) => d.from);
+  return s.length ? Math.min(...s) : rotaAt(r.day, "15:00");
 }
+// columns from a to z on the clock: 15:00 15:30 16:00, or 15:00 15:20 15:40 16:00
+function clockCols(day, a, z, every) {
+  const step = every * 60000, zero = rotaAt(day, "07:00"), out = [];
+  for (let t = zero + Math.floor((a - zero) / step) * step; t < z; t += step) out.push({ a: Math.max(t, a), z: Math.min(t + step, z) });
+  return out;
+}
+// the whole working day, from the first shift to 07:00, round what is there already
+function wholeDay(r) {
+  const start = Math.min(...rotaDealers(r).filter((d) => d.h != null).map((d) => d.from), rotaAt(r.day, "15:00"), r.cols[0]?.a ?? Infinity), end = rotaEnd(r.day);
+  if (!r.cols.length) { r.cols = clockCols(r.day, start, end, r.every); return; }
+  r.cols = [...clockCols(r.day, start, r.cols[0].a, r.every), ...r.cols, ...clockCols(r.day, r.cols[r.cols.length - 1].z, end, r.every)];
+}
+// 20 or 30 minutes: the columns ahead are cut again, from a full hour; what was played stays.
+// A box keeps what was written for its hour.
+function setEvery(r, every) {
+  if (r.every === every) return;
+  const print = () => JSON.stringify([...r.cells]), st = r.stash;
+  // straight back to the other length with nothing changed since: exactly as it was
+  if (st && st.every === every && st.after === print()) { Object.assign(r, { every, cols: st.cols, cells: st.cells, from: st.from, to: st.to, stash: null }); if (r.cells.size) saveDraft(r); return; }
+  const was0 = { every: r.every, cols: r.cols, cells: r.cells, from: r.from, to: r.to };
+  r.every = every;
+  const now = Date.now(), hour = (t) => (t - rotaAt(r.day, "07:00")) % HOUR === 0;
+  const k = r.cols.findIndex((c) => c.a >= now && hour(c.a));
+  if (k >= 0) {
+    const old = r.cols, was = r.cells, cols = [...old.slice(0, k), ...clockCols(r.day, old[k].a, rotaEnd(r.day), every)], cells = new Map();
+    cols.forEach((c, i) => { const j = i < k ? i : old.findIndex((o) => o.a <= c.a && o.z > c.a); for (const p of r.people) { const v = was.get(`${p.id}|${j}`); if (v != null) cells.set(`${p.id}|${i}`, v); } });
+    r.cols = cols; r.cells = cells;
+    if (cells.size) { r.sent = null; saveDraft(r); }
+    const f = cols.find((c) => c.a >= r.from) || cols[cols.length - 1], t = cols.find((c) => c.z >= r.to && c.z > f.a) || cols[cols.length - 1];
+    r.from = f.a; r.to = t.z;
+    r.stash = { ...was0, after: print() };
+    if (cells.size) toast("Same tables, new hours. Press Fill the rota to share the turns out again.");
+  }
+}
+const rotaRange = (r) => [r.cols.findIndex((c) => c.a === r.from), r.cols.findIndex((c) => c.z === r.to) + 1];
 function planRota(r, fill) {
-  const [a, z] = rotaSpan(r), step = r.every * 60000;
   if (fill && !r.tables.size) return toast("Choose the tables first");
-  // what is before the start stays as it was; a stretch across it ends there
-  const keep = r.cols.filter((c) => c.a < a).map((c) => ({ a: c.a, z: Math.min(c.z, a) }));
-  const cols = [...keep];
-  for (let t = a; t < z; t += step) cols.push({ a: t, z: Math.min(t + step, z) });
-  if (cols.length > 60) return toast("Too many columns: choose a longer turn or fewer hours");
-  for (const k of [...r.cells.keys()]) if (Number(k.split("|")[1]) >= keep.length) r.cells.delete(k);
-  r.cols = cols;
-  if (fill) fillRota(cols, keep.length, [...r.tables].sort((x, y) => x - y), rotaDealers(r), r.cells);
+  const [a, z] = rotaRange(r);
+  if (a < 0 || z <= a) return toast("Choose the hours again");
+  if (fill) fillRota(r.cols, a, [...r.tables].sort((x, y) => x - y), rotaDealers(r), r.cells, z);
+  else for (const k of [...r.cells.keys()]) { const i = Number(k.split("|")[1]); if (i >= a && i < z) r.cells.delete(k); }
   r.sent = null; saveDraft(r); renderRota();
 }
 function rotaClashes(r) {
@@ -2610,9 +2647,10 @@ function renderRota() {
   const old = document.querySelector(".schedScroll"), left = old ? old.scrollLeft : null;
   const typing = document.activeElement?.dataset?.note;
   const dealers = rotaDealers(r), tables = [...r.tables].sort((a, b) => a - b), bad = rotaClashes(r);
-  const [a] = r.people ? rotaSpan(r) : [0];
-  const inNow = dealers.filter((d) => d.from <= a && d.to > a).length, need = dealersFor(tables.length);
-  const uncovered = r.cols.map((c, i) => tables.filter((t) => !dealers.some((d) => r.cells.get(`${d.id}|${i}`) === t)));
+  const inNow = dealers.filter((d) => d.from <= r.from && d.to > r.from).length, need = dealersFor(tables.length);
+  // only where the rota is written: an empty hour is not a mistake
+  const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
+  const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => !dealers.some((d) => r.cells.get(`${d.id}|${i}`) === t)));
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id));
   $app.innerHTML = `
     ${topbar("schedule")}
@@ -2624,21 +2662,21 @@ function renderRota() {
     ${!r.people ? (r.err ? "" : `<div class="updated">Loading…</div>`) : `
     <section class="card planCard">
       <div class="planRow">
-        <label class="fld">From<select id="qFrom">${rotaTimes(r.from)}</select></label>
-        <label class="fld">Until<select id="qTo">${rotaTimes(r.to)}</select></label>
+        <label class="fld">From<select id="qFrom">${r.cols.map((c) => `<option value="${c.a}" ${c.a === r.from ? "selected" : ""}>${hm(c.a)}</option>`).join("")}</select></label>
+        <label class="fld">Until<select id="qTo">${r.cols.filter((c) => c.z > r.from).map((c) => `<option value="${c.z}" ${c.z === r.to ? "selected" : ""}>${hm(c.z)}</option>`).join("")}</select></label>
         <div class="fld">Change every<div class="seg">${[20, 30].map((m) => `<button class="${m === r.every ? "on" : ""}" data-every="${m}">${m} min</button>`).join("")}</div></div>
-        <div class="needBox ${tables.length && inNow < need ? "short" : ""}"><b>${need}</b><span>dealers for ${nTables(tables.length)}<br>${inNow} on shift at ${esc(r.from)}</span></div>
-        <div class="row" style="margin-left:auto"><button class="btn" id="qBlank">Empty grid</button><button class="btn gold" id="qFill">Fill the rota</button></div>
+        <div class="needBox ${tables.length && inNow < need ? "short" : ""}"><b>${need}</b><span>dealers for ${nTables(tables.length)}<br>${inNow} on shift at ${r.from ? hm(r.from) : ""}</span></div>
+        <div class="row" style="margin-left:auto"><button class="btn" id="qBlank" title="Empty the boxes between these hours">Clear</button><button class="btn gold" id="qFill">Fill the rota</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${r.tables.has(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameAt(n) || "Closed now")}">${n}</button>`).join("")}</div>
       ${tables.length ? `<div class="tgames">${tables.map((n) => gameAt(n) ? `<span class="tg"><b>T${n}</b>${esc(gameAt(n))}</span>` : `<label class="tg"><b>T${n}</b><input data-note="${n}" value="${esc(r.notes[n] || "")}" maxlength="60" placeholder="what is played there" /></label>`).join("")}</div>` : `<div class="hint">Choose the tables that need a dealer. The ones open now have a gold edge.</div>`}
     </section>
     <section class="card" style="margin-top:16px">
-      <div class="cardHead"><h3>Rota</h3><span>${r.cols.length ? "tap a box to change it" : "press Fill the rota, or Empty grid to write it yourself"}</span></div>
+      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or let Fill the rota write it between the hours above</span></div>
       ${!dealers.length ? `<div class="empty">No dealer has a shift on this day. Plan the month first, or add someone below.</div>` : ""}
       ${dealers.length && r.cols.length ? `<div class="schedScroll"><table class="sched rota">
-        <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""}">${hm(c.a)}</th>`).join("")}</tr></thead>
-        <tbody>${dealers.map((d) => `<tr><th>${phoneDot(d)}${esc(d.name)}<small>${d.h == null ? "added" : d.h + ":00"}</small></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`); return `<td><button class="rc ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${typeof t === "number" ? ` · ${esc(gameAt(t) || r.notes[t] || "")}` : ""}">${t === "B" ? "break" : t ? `T${t}` : "·"}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
+        <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}">${hm(c.a)}</th>`).join("")}</tr></thead>
+        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}"><th>${phoneDot(d)}${esc(d.name)}<small>${d.h == null ? "added" : d.h + ":00"}</small></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`); return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameAt(t) || r.notes[t] || "")}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
         ${uncovered.some((x) => x.length) ? `<tbody><tr class="tot miss"><th>No dealer at</th>${uncovered.map((x) => `<td>${x.map((t) => "T" + t).join(" ")}</td>`).join("")}</tr></tbody>` : ""}
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       ${free.length ? `<div class="row" style="margin-top:12px"><select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>` : ""}
@@ -2646,15 +2684,15 @@ function renderRota() {
     ${r.pick ? rotaPickHtml(r, dealers) : ""}`;
   bindSchedHead();
   const by = (id) => document.getElementById(id), scr = document.querySelector(".schedScroll");
-  if (scr) { if (left != null) scr.scrollLeft = left; else { const t = scr.querySelector("thead .today"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - 260); } }
+  if (scr) { if (left != null) scr.scrollLeft = left; else { const t = scr.querySelector(`[data-col="${r.from}"]`), name = scr.querySelector("thead th"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - name.offsetWidth - 70); } }
   const go = (day) => openRota(day);
   by("qPrev").onclick = () => go(dayAt(r.day, -1)); by("qNext").onclick = () => go(dayAt(r.day, 1));
   if (by("qToday")) by("qToday").onclick = () => go(rotaToday());
   by("qConfirm").onclick = () => confirmRota(r);
   if (!r.people) return;
-  by("qFrom").onchange = (e) => { if (e.target.value) r.from = e.target.value; renderRota(); };
-  by("qTo").onchange = (e) => { if (e.target.value) r.to = e.target.value; renderRota(); };
-  document.querySelectorAll("[data-every]").forEach((b) => (b.onclick = () => { r.every = Number(b.dataset.every); localStorage.setItem("palms-rota-every", r.every); renderRota(); }));
+  by("qFrom").onchange = (e) => { r.from = Number(e.target.value); if (r.to <= r.from) r.to = r.cols.find((c) => c.z > r.from).z; renderRota(); };
+  by("qTo").onchange = (e) => { r.to = Number(e.target.value); renderRota(); };
+  document.querySelectorAll("[data-every]").forEach((b) => (b.onclick = () => { setEvery(r, Number(b.dataset.every)); localStorage.setItem("palms-rota-every", r.every); schedScrollReset(); renderRota(); }));
   by("qBlank").onclick = () => planRota(r, false); by("qFill").onclick = () => planRota(r, true);
   if (by("qAdd")) by("qAdd").onchange = (e) => { if (e.target.value) { r.extra.add(e.target.value); renderRota(); } };
   document.querySelectorAll("[data-tp]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.tp); r.tables.has(n) ? r.tables.delete(n) : r.tables.add(n); renderRota(); }));
@@ -2671,6 +2709,8 @@ function renderRota() {
     }));
   }
 }
+// draw the grid at the chosen hour again, not where it was scrolled
+const schedScrollReset = () => document.querySelector(".schedScroll")?.classList.remove("schedScroll");
 function rotaPickHtml(r, dealers) {
   const [p, i] = r.pick.split("|"), d = dealers.find((x) => x.id === p), c = r.cols[i], cur = r.cells.get(r.pick);
   const who = (t) => dealers.find((x) => x.id !== p && r.cells.get(`${x.id}|${i}`) === t);
@@ -2685,9 +2725,10 @@ async function confirmRota(r) {
   if (r.busy) return;
   r.busy = true; r.err = ""; renderRota();
   try {
-    const cells = [...r.cells].map(([k, t]) => { const [p, i] = k.split("|"); return { p, i: Number(i), t: t === "B" ? null : t }; });
+    const used = [...r.cells.keys()].map((k) => Number(k.split("|")[1])), lo = used.length ? Math.min(...used) : 0, hi = used.length ? Math.max(...used) : 0;
+    const cells = [...r.cells].map(([k, t]) => { const [p, i] = k.split("|"); return { p, i: Number(i) - lo, t: t === "B" ? null : t }; });
     const notes = Object.fromEntries(Object.entries(r.notes).filter(([k, v]) => String(v).trim() && r.tables.has(Number(k))));
-    const d = await floor("POST", { action: "rota-save", venueId: state.venue, day: r.day, rev: r.rev, cols: r.cols, cells, notes });
+    const d = await floor("POST", { action: "rota-save", venueId: state.venue, day: r.day, rev: r.rev, cols: r.cols.slice(lo, hi + 1), cells, notes });
     localStorage.removeItem(draftKey(r.day));
     r.rev = d.rev; r.at = new Date().toISOString(); r.dirty = false; r.sent = d;
     toast("Rota confirmed");
