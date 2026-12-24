@@ -889,6 +889,9 @@ function bindTopbar() {
       state.modal = null;
       if (v === "staff") { try { await loadStaff(); } catch (e) { toast(e.message); } }
       state.rake = null;
+      // Stats and Draws draw themselves, not through render(): without this they kept the Tables
+      // page's fit-the-screen squeeze and the room plan came out tiny (Leo, 24.12)
+      $app.classList.remove("fit");
       if (v === "stats") return reloadStats();
       if (v === "draws") return openDraws(gamingDay());
       render();
