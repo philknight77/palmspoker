@@ -609,9 +609,14 @@
   .tip { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,154,92,.35); background: rgba(255,154,92,.08); color: #ffc9a3; font-size: 13px; line-height: 1.5; }
   .tip b { color: #ffe3cf; } .tip .btn { flex: none; } .tip.bad { border-color: rgba(255,110,100,.4); background: rgba(255,90,80,.09); color: #ffb9b2; }
   .rotaTip { position: fixed; left: 50%; bottom: 74px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid #ff9a5c; background: #1d1511; color: #ffd9c0; font-size: 14px; line-height: 1.5; z-index: 58; box-shadow: 0 12px 40px rgba(0,0,0,.6); } .rotaTip > div { flex: 1; } .rotaTip b { color: #fff; } .rotaTip .btn { flex: none; }
+  .sched.rota thead th { padding: 0; } .sched.rota thead .dayBtn { padding: 6px 0; }
+  .sched.rota.lit tr[data-row]:not(.works):not(.rests) .rname { opacity: .3; }
+  .sched.rota.lit tr.rests > th:first-child, .sched.rota.lit tr.rests .pname2 { color: #b4bbea; font-weight: 400; }
+  .sched.rota.lit tr.works > td.lday .rc { background: var(--goldGrad); color: var(--ink); opacity: 1; box-shadow: 0 0 14px rgba(233,199,118,.45); }
+  .sched.rota.lit tr.rests > td.lday .rc { opacity: 1; color: #c9cff5; } .sched.rota.lit thead th.lday { opacity: 1; }
   .hourPick { display: flex; flex-wrap: wrap; gap: 8px; }
   .hourPick .btn { min-width: 68px; }
-  .rname small.wasLate { color: #ff8a5c; } .rname small.wasEarly { color: #7fd6cf; }
+  .sched.rota .rname small.wasLate, .sched.rota .rname.later small.wasLate { color: #ff8a5c; } .sched.rota .rname small.wasEarly, .sched.rota .rname.later small.wasEarly { color: #7fd6cf; }
   .expRow { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
   .deals { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 4px 0; }
   .rname em { display: block; font: 400 11px Inter, sans-serif; color: var(--sec); }
@@ -2455,7 +2460,7 @@ function hoursModalHtml(m) {
       <label class="fld">Hours<select id="hrNum">${Array.from({ length: 24 }, (_, i) => (i + 1) / 2).map((h) => `<option ${h === m.num ? "selected" : ""}>${h}</option>`).join("")}</select></label>
       <button class="btn gold" id="hrAdd" style="align-self:flex-end">Add</button></div>
     <div class="err" id="smErr"></div>
-    ${list.length ? `<div class="hrList">${list.map((x) => `<div><b class="${x.h < 0 ? "neg" : ""}">${hoursText(x.h)}</b><span>${esc(x.n || (x.h < 0 ? "left early" : "gave back"))} · ${esc(shortDay(x.d))}</span><button class="round" data-hdel="${x.id}" title="Remove this line">×</button></div>`).join("")}</div>` : ""}</div></div>`;
+    ${list.length ? `<div class="hrList">${list.map((x) => `<div><b class="${x.h < 0 ? "neg" : ""}">${hoursText(x.h)}</b><span>${esc(x.n || (x.src === "came" ? `came at ${hm(x.at)}, gave back` : x.src && x.h > 0 ? `stayed until ${hm(x.at)}, gave back` : x.src ? `left at ${hm(x.at)}` : x.h < 0 ? "left early" : "gave back"))} · ${esc(shortDay(x.d))}${x.by ? ` · ${esc(x.by)}` : ""}</span><button class="round" data-hdel="${x.id}" title="Remove this line">×</button></div>`).join("")}</div>` : ""}</div></div>`;
 }
 // a tap on a date at the top: that day lights up with whoever works then, the rest goes dark (Leo, 27.12)
 function lightDay() {
@@ -2470,7 +2475,21 @@ function lightDay() {
   }
   if (day) for (const tr of t.querySelectorAll("thead tr, tr[data-row], tr.tot")) tr.children[col]?.classList.add("lday");
 }
-window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.view === "schedule" && state.sched?.light && !state.sched.modal && !state.sched.drag) { state.sched.light = null; lightDay(); } });
+// the same in the rota (Leo, 27.12): a tap on an hour lights up who deals then, and dimmer who rests
+function lightHour(r) {
+  const t = document.querySelector(".sched.rota"); if (!t) return;
+  const i = r.light == null ? -1 : r.cols.findIndex((c) => c.a === r.light); if (i < 0) r.light = null;
+  t.classList.toggle("lit", i >= 0);
+  t.querySelectorAll(".lday").forEach((x) => x.classList.remove("lday"));
+  t.querySelectorAll("[data-hour]").forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.hour) === r.light));
+  for (const tr of t.querySelectorAll("tr[data-row]")) { const v = r.cells.get(`${tr.dataset.row}|${i}`); tr.classList.toggle("works", typeof v === "number"); tr.classList.toggle("rests", v === "B"); }
+  if (i >= 0) for (const tr of t.querySelectorAll("tr")) tr.children[i + 1]?.classList.add("lday");
+}
+window.addEventListener("keydown", (e) => {
+  const s = state.sched; if (e.key !== "Escape" || state.view !== "schedule" || !s) return;
+  if (s.mode === "rota") { const r = s.rota; if (r?.light && !r.pick && !r.ask && !r.who) { r.light = null; lightHour(r); } }
+  else if (s.light && !s.modal && !s.drag) { s.light = null; lightDay(); }
+});
 // a Saturday or Sunday on holiday does not use up a day of it (Leo, 27.12)
 const holidayCounts = (d) => !satSun(d);
 // at the end of the row: the days at work this month, and the days of holiday
@@ -3321,6 +3340,7 @@ async function loadRota(r, wanted = () => true) {
     r.people = d.people; r.owner = d.owner;
     r.shift = new Map(d.shifts.map((x) => [x.p, x.v])); r.mark = new Map((d.marks || []).map((x) => [x.p, x]));
     r.came = d.came ? new Map(d.came.map((x) => [x.p, x.at])) : null; // null = an older server
+    r.owed = d.owed || {}; r.auto = d.auto ? new Map(d.auto.map((x) => [`${x.p}|${x.src}`, x])) : null; // left early, stayed or came earlier with the hours counted
     r.rev = d.rota?.rev || 0; r.at = d.rota?.confirmed_at || null; r.notes = d.rota?.notes || {};
     r.cols = (d.rota?.cols || []).map((c) => ({ a: +new Date(c.a), z: +new Date(c.z) }));
     if (r.cols.length) { const l = r.cols[r.cols.length - 1]; r.every = l.z - l.a <= 20 * 60000 ? 20 : 30; } // as it was confirmed
@@ -3362,7 +3382,7 @@ function keepRota(r, text, came) {
 async function undoRota(r) {
   if (!r?.undos?.length || r.busy || r.undoing) return;
   const u = r.undos.pop(), here = () => state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota";
-  if (u.came) { r.undoing = true; const ok = await setCame(r, u.came.p, u.came.at, true); r.undoing = false; if (!ok) { r.undos.push(u); if (here()) renderRota(); return; } }
+  if (u.came) { r.undoing = true; const ok = await (u.came.left ? setLeft : setCame)(r, u.came.p, u.came.at, { undo: true, gives: u.came.gives }); r.undoing = false; if (!ok) { r.undos.push(u); if (here()) renderRota(); return; } }
   const now = Date.now(), cells = new Map(u.cells);
   for (const [i, c] of r.cols.entries()) {
     if (r.day !== rotaToday() || !(c.a > u.t && c.a <= now)) continue;
@@ -3372,7 +3392,7 @@ async function undoRota(r) {
   }
   const print = (x, c) => JSON.stringify([x.every, [...c].map(String).sort(), [...x.hand].sort(), [...x.off].sort(), [...x.extra].sort(), Object.entries(x.notes).map(String).sort()]);
   if (!u.came && print(u, cells) === print(r, r.cells)) { toast(`${u.text}: that turn has begun, it stays`); if (here()) renderRota(); return; }
-  Object.assign(r, { every: u.every, cols: u.cols, cells, notes: u.notes, hand: u.hand, off: u.off, extra: u.extra, stash: null, sent: null, pick: null, ask: null, who: null });
+  Object.assign(r, { every: u.every, cols: u.cols, cells, notes: u.notes, hand: u.hand, off: u.off, extra: u.extra, stash: null, sent: null, pick: null, ask: null, who: null, back: null });
   localStorage.setItem("palms-rota-every", r.every); saveHand(r);
   // back at what is saved: there is nothing to confirm
   if (!u.dirty && u.rev === r.rev && String([...cells]) === String([...u.cells])) { r.dirty = r.filled = false; localStorage.removeItem(draftKey(r.day)); } else saveDraft(r);
@@ -3389,7 +3409,8 @@ function rotaDealers(r) {
       if (isAway(k)) return { ...p, h: null, away: MARKS[k.m].name, from: Infinity, to: -Infinity };
       const v = r.shift.get(p.id), h = v && v !== "X" ? Number(v) : null; const from = h == null ? rotaAt(r.day, "07:00") : rotaAt(r.day, `${h}:00`), at = r.came?.get(p.id), late = at === "late", came = at && !late && (h == null || rotaAt(r.day, at) < from) ? at : "";
       // who came earlier works from then; the end of the shift stays
-      return { ...p, h, came, late, plan: from, from: came ? rotaAt(r.day, came) : from, to: h == null ? rotaEnd(r.day) : from + shiftLen(k) * HOUR, ot: k?.ot || 0 }; })
+      const left = h == null ? null : r.auto?.get(`${p.id}|left`), end = from + (shiftLen(k) - (k?.ot || 0)) * HOUR; // end = without overtime
+      return { ...p, h, came, late, plan: from, from: came ? rotaAt(r.day, came) : from, end, left, to: h == null ? rotaEnd(r.day) : left ? left.at : end + (k?.ot || 0) * HOUR, ot: k?.ot || 0 }; })
     .sort((a, b) => (a.h ?? 99) - (b.h ?? 99) || a.sort - b.sort);
 }
 // when the first dealer of the evening starts (the 7:00 shift is alone until then)
@@ -3418,29 +3439,70 @@ function widenRota(r) {
   r.cells = new Map([...r.cells].map(([k, v]) => { const [p, i] = k.split("|"); return [`${p}|${Number(i) + add.length}`, v]; }));
   if (r.dirty) saveDraft(r);
 }
-// "came earlier" and "late" (Leo, 27.12): in a window that opens from the name. Saved at once for everyone, only for this day
-function cameHtml(r, d) {
-  const zero = rotaAt(r.day, "07:00"), end = d.h == null ? rotaEnd(r.day) : d.plan, list = [], set = d.came || d.late;
-  for (let t = zero; t < end; t += HOUR / 2) list.push(hm(t));
-  const b = (v, l, on) => `<button class="btn ${on ? "gold" : ""}" data-came="${v}">${l}</button>`;
+// the window of a name (Leo, 27.12): came earlier or late, left early or stayed. Saved at once for everyone, only for this day
+const halfHours = (a, z) => { const out = []; for (let t = a; t < z; t += HOUR / 2) out.push(t); return out; };
+const hoursN = (h) => `${h} hour${h === 1 ? "" : "s"}`;
+function whoHtml(r, d) {
+  const b = (at, l, on) => `<button class="btn ${on ? "gold" : ""}" data-${at}>${l}</button>`, owed = r.owed?.[d.id] || 0, ends = r.auto && d.h != null, end = ends && r.whoEnd;
+  const head = `<div class="mhead"><div><div class="mtitle">${esc(d.name)}</div><div class="hint">${d.h == null ? "added, without a shift" : `on shift ${hm(d.plan)}–${hm(d.end)}`} · ${esc(shortDay(r.day))}${owed < 0 ? ` · owes ${hoursN(-owed)}` : owed > 0 ? ` · ${hoursN(owed)} extra` : ""}</div></div><button class="mclose" id="rwClose">×</button></div>`;
+  const q = r.back;
+  if (q) return `<div class="overlay"><div class="modal">${head}
+    <div>${q.kind === "came" ? `Came ${hoursN(q.h)} earlier, at ${hm(q.at)}.` : `Stayed ${hoursN(q.h)} longer, until ${hm(q.at)}.`} ${esc(d.name)} owes ${hoursN(q.owes)}. Does this give ${q.h === 1 ? "one" : "them"} back?</div>
+    <div class="row"><button class="btn gold" data-gives="1">Yes, gives back ${q.h} h</button><button class="btn" data-gives="0">${q.kind === "came" ? "No, only came earlier" : "No, overtime"}</button></div></div></div>`;
   // the day of the rota starts at 07:00: who starts then can only be late. Who has no shift cannot be late
-  return `<div class="overlay"><div class="modal">
-    <div class="mhead"><div><div class="mtitle">${esc(d.name)}</div><div class="hint">${d.h == null ? "added, without a shift" : `on shift from ${d.h}:00`} · ${esc(shortDay(r.day))}</div></div><button class="mclose" id="rwClose">×</button></div>
-    <div class="row">${b("", d.h == null ? "Here all day" : `On time, ${hm(d.plan)}`, !set)}${d.h == null ? "" : b("late", "Late", d.late)}</div>
-    ${list.length ? `<div class="mlabel">${d.h == null ? "Came at" : "Came earlier, at"}</div><div class="hourPick">${list.map((x) => b(x, x, x === d.came)).join("")}</div>` : ""}</div></div>`;
+  const early = halfHours(rotaAt(r.day, "07:00"), d.h == null ? rotaEnd(r.day) : d.plan).map(hm), set = d.came || d.late, to = d.h == null ? 0 : d.to;
+  return `<div class="overlay"><div class="modal">${head}
+    ${ends ? `<div class="seg" style="align-self:flex-start"><button class="${end ? "" : "on"}" data-whoend="">Came</button><button class="${end ? "on" : ""}" data-whoend="1">Left</button></div>` : ""}
+    ${end ? `<div class="row">${b('left=""', `At the end, ${hm(d.end)}`, to === d.end)}</div>
+    <div class="mlabel">Left early, at</div><div class="hint">The hours to the end of the shift are written as hours to give back.</div><div class="hourPick">${halfHours(d.from + HOUR / 2, d.end).filter((t) => t > d.plan).map((t) => b(`left="${t}"`, hm(t), t === to)).join("")}</div>
+    <div class="mlabel">Stayed until</div><div class="hourPick">${halfHours(d.end + HOUR / 2, Math.max(d.end + 4 * HOUR, to) + 1).map((t) => b(`left="${t}"`, hm(t), t === to)).join("")}</div>`
+    : `<div class="row">${b('came=""', d.h == null ? "Here all day" : `On time, ${hm(d.plan)}`, !set)}${d.h == null ? "" : b('came="late"', "Late", d.late)}</div>
+    ${early.length ? `<div class="mlabel">${d.h == null ? "Came at" : "Came earlier, at"}</div><div class="hourPick">${early.map((x) => b(`came="${x}"`, x, x === d.came)).join("")}</div>` : ""}`}</div></div>`;
 }
-async function setCame(r, p, at, back) {
+// in the row: only what is different from the plan
+function whoNote(r, d) {
+  const back = r.auto?.get(`${d.id}|came`), l = d.left, out = [];
+  if (d.late) out.push(["wasLate", "late"]);
+  if (d.came) out.push(["wasEarly", `came ${d.came}${back ? `, gives back ${back.h} h` : ""}`]);
+  if (l) out.push(l.at < d.end ? ["wasLate", `${l.at > Date.now() ? "leaves" : "left"} ${hm(l.at)}${l.h ? `, owes ${-l.h} h` : ""}`] : ["wasEarly", `until ${hm(l.at)}, gives back ${l.h} h`]);
+  return out.map(([c, t]) => `<small class="${c}">${t}</small>`).join("");
+}
+// the hours of one person as the server has them now
+function takeHours(r, p, d) {
+  if (!r.auto || !d.auto) return;
+  r.owed[p] = d.owed; for (const k of ["left", "came"]) r.auto.delete(`${p}|${k}`);
+  for (const x of d.auto) r.auto.set(`${p}|${x.src}`, x);
+  const k = r.mark.get(p); if (d.ot || k?.m) r.mark.set(p, { ...k, p, ot: d.ot }); else r.mark.delete(p);
+}
+// went home: at = the moment, null = at the end. Later than the end is overtime, or hours given back (gives)
+async function setLeft(r, p, at, { undo, gives } = {}) {
+  const mine = () => rotaDealers(r).find((d) => d.id === p), d0 = mine(), name = r.people.find((x) => x.id === p).name, here = () => state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota";
+  let d;
+  try { d = await floor("POST", { action: "rota-left", venueId: state.venue, day: r.day, p, at, back: !!gives }); }
+  catch (e) { toast(`Not saved: ${e.message}`); if (here()) renderRota(); return false; }
+  if (!undo) keepRota(r, `${name} ${at == null ? "to the end" : at < d0.end ? `left ${hm(at)}` : `until ${hm(at)}`}`, { left: true, p, at: d0.to === d0.end ? null : d0.to, gives: !!d0.left && d0.to > d0.end });
+  takeHours(r, p, d);
+  // at home already: the breaks after it go, and a table of a turn that has begun. The tables ahead wait for the supervisor
+  const to = mine()?.to ?? Infinity; let gone = 0;
+  for (const [k, t] of [...r.cells]) { const [q, i] = k.split("|"), c = r.cols[i]; if (q === p && c.a >= to && (t === "B" || c.a <= Date.now())) { r.cells.delete(k); gone++; } }
+  if (gone) { r.sent = null; saveDraft(r); }
+  toast(at == null || at === d0.end ? `${name} is here to the end, ${hm(d0.end)}` : at < d0.end ? `${name}: ${hm(at)}, ${d.h ? `${hoursN(-d.h)} to give back` : "came earlier, nothing to give back"}` : `${name}: until ${hm(at)}, ${gives ? `gives back ${hoursN(d.h)}` : `${hoursN((at - d0.end) / HOUR)} overtime`}`);
+  if (here()) renderRota();
+  return true;
+}
+async function setCame(r, p, at, { undo, gives } = {}) {
   const mine = () => rotaDealers(r).find((d) => d.id === p), name = r.people.find((x) => x.id === p).name;
-  try { await floor("POST", { action: "rota-came", venueId: state.venue, day: r.day, p, at }); }
+  let d;
+  try { d = await floor("POST", { action: "rota-came", venueId: state.venue, day: r.day, p, at, back: !!gives }); }
   catch (e) { toast(`Not saved: ${e.message}`); if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") renderRota(); return false; }
-  if (!back) keepRota(r, `${name} ${at === "late" ? "late" : at ? `came at ${at}` : "on time"}`, { p, at: r.came.get(p) || "" });
-  r.extra.add(p); at ? r.came.set(p, at) : r.came.delete(p);
+  if (!undo) keepRota(r, `${name} ${at === "late" ? "late" : at ? `came at ${at}` : "on time"}`, { p, at: r.came.get(p) || "", gives: !!r.auto?.has(`${p}|came`) });
+  r.extra.add(p); at ? r.came.set(p, at) : r.came.delete(p); takeHours(r, p, d);
   widenRota(r);
   // later than before: what was written for the hours before goes
   const from = mine()?.from ?? -Infinity; let gone = 0;
   for (const [k, t] of [...r.cells]) { const [q, i] = k.split("|"); if (q === p && r.cols[i].a < from) { r.cells.delete(k); if (typeof t === "number") gone++; } }
   if (gone) { r.sent = null; saveDraft(r); }
-  toast(`${name}: ${at === "late" ? "late, counted for the month" : at ? `came at ${at}` : `at ${hm(mine()?.plan ?? 0)}`}${gone ? ". The tables before that are taken off, confirm the rota again" : ""}`);
+  toast(`${name}: ${at === "late" ? "late, counted for the month" : at ? `came at ${at}${gives ? `, gives back ${hoursN(d.h)}` : ""}` : `at ${hm(mine()?.plan ?? 0)}`}${gone ? ". The tables before that are taken off, confirm the rota again" : ""}`);
   if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") { schedScrollReset(); renderRota(); }
   return true;
 }
@@ -3585,8 +3647,8 @@ function renderRota() {
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
-  const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => d.away && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && r.cells.has(`${d.id}|${i}`)));
-  if (stuck.length) tips.unshift({ bad: true, html: `${esc(stuck.map((d) => d.name).join(", "))} ${stuck.length === 1 ? "is" : "are"} not coming and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
+  const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end)) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
+  if (stuck.length) tips.unshift({ bad: true, html: `${stuck.map((d) => `<b>${esc(d.name)}</b> ${d.away ? "is not coming" : `${d.to > now ? "leaves" : "left"} at ${hm(d.to)}`}`).join(", ")} and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
   const who = r.who && dealers.find((d) => d.id === r.who && !d.away);
   $app.innerHTML = `
     ${topbar("schedule")}
@@ -3605,18 +3667,18 @@ function renderRota() {
       ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : `<div class="hint">${r.day === rotaToday() ? "No table is open now. " : ""}Tap a number to write a table that is still closed.</div>`}
     </section>
     <section class="card" style="margin-top:16px">
-      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change</span></div>
+      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change. Tap an hour to see who deals then</span></div>
       ${away.length ? `<div class="hint awayNote">Not coming: ${away.map((p) => `${esc(p.name)} <b style="color:${MARKS[r.mark.get(p.id).m].c}">${MARKS[r.mark.get(p.id).m].name}</b>`).join(", ")}</div>` : ""}
       ${tips.map((x, k) => `<div class="tip ${x.bad ? "bad" : ""}"><span>${x.html}</span>${x.btn ? `<button class="btn" data-tip="${k}">${x.btn}</button>` : ""}</div>`).join("")}
       ${!dealers.length ? `<div class="empty">No dealer has a shift on this day. Plan the month first, or add someone below.</div>` : ""}
       ${dealers.length && r.cols.length ? `<div class="schedScroll"><table class="sched rota">
-        <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}">${hm(c.a)}</th>`).join("")}</tr></thead>
-        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier or late">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${d.late || d.came ? `<small class="${d.late ? "wasLate" : "wasEarly"}">${d.late ? "late" : `came ${d.came}`}</small>` : ""}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from; if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
+        <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}"><button class="dayBtn" data-hour="${c.a}" title="Show who deals at ${hm(c.a)}">${hm(c.a)}</button></th>`).join("")}</tr></thead>
+        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}" data-row="${d.id}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier, late, left early or stayed">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${whoNote(r, d)}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from; if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
         ${uncovered.some((x) => x.length) ? `<tbody><tr class="tot miss"><th>No dealer at</th>${uncovered.map((x) => `<td>${x.map((t) => "T" + t).join(" ")}</td>`).join("")}</tr></tbody>` : ""}
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       ${free.length ? `<div class="row" style="margin-top:12px"><select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>` : ""}
     </section>`}
-    ${r.pick ? rotaPickHtml(r, dealers) : r.ask ? rotaAskHtml(r) : who ? cameHtml(r, who) : ""}`;
+    ${r.pick ? rotaPickHtml(r, dealers) : r.ask ? rotaAskHtml(r) : who ? whoHtml(r, who) : ""}`;
   bindSchedHead();
   const by = (id) => document.getElementById(id), scr = document.querySelector(".schedScroll");
   if (scr) { if (left != null) scr.scrollLeft = left; else { const t = scr.querySelector(`[data-col="${r.day === rotaToday() ? r.from : r.cols.find((c) => c.a >= rotaEvening(r))?.a}"]`), name = scr.querySelector("thead th"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - name.offsetWidth - 70); } }
@@ -3631,13 +3693,25 @@ function renderRota() {
   document.querySelectorAll("[data-tp]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.tp), open = r.day === rotaToday() && openNow().includes(n); if (!open) { r.ask = n; return renderRota(); } keepRota(r, `T${n} ${r.off.has(n) ? "in" : "out"}`); r.off.has(n) ? r.off.delete(n) : r.off.add(n); saveHand(r); renderRota(); }));
   document.querySelectorAll("[data-ask]").forEach((b) => (b.onclick = () => { r.ask = Number(b.dataset.ask); renderRota(); }));
   document.querySelectorAll("[data-tip]").forEach((b) => (b.onclick = () => tips[b.dataset.tip].run()));
-  document.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { r.who = b.dataset.who; renderRota(); }));
+  document.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { const d = dealers.find((x) => x.id === b.dataset.who); r.who = d.id; r.back = null; r.whoEnd = r.day < rotaToday() || !!d.left || (r.day === rotaToday() && now > d.from + 2 * HOUR); renderRota(); }));
   if (who) {
-    const shut = () => { r.who = null; renderRota(); };
+    const shut = () => { r.who = r.back = null; renderRota(); }, all = "[data-came], [data-left], [data-gives]";
     by("rwClose").onclick = shut;
     document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); };
-    document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => { r.who = null; if (b.dataset.came === (who.late ? "late" : who.came || "")) return renderRota(); document.querySelectorAll("[data-came]").forEach((x) => (x.disabled = true)); setCame(r, who.id, b.dataset.came); }));
+    document.querySelectorAll("[data-whoend]").forEach((b) => (b.onclick = () => { r.whoEnd = !!b.dataset.whoend; renderRota(); }));
+    const save = (fn, v, gives) => { r.who = r.back = null; document.querySelectorAll(all).forEach((x) => (x.disabled = true)); fn(r, who.id, v, { gives }); };
+    // hours more than the shift from someone who owes: are they given back?
+    const ask = (kind, at, v, h) => { const owes = -((r.owed?.[who.id] || 0) - (r.auto?.get(`${who.id}|${kind}`)?.h || 0)); if (!r.auto || !(owes > 0)) return false; r.back = { kind, at, v, h, owes }; renderRota(); return true; };
+    document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => { const v = b.dataset.came, at = v && v !== "late" ? rotaAt(r.day, v) : 0;
+      if (at && who.h != null && ask("came", at, v, (who.plan - at) / HOUR)) return;
+      if (v === (who.late ? "late" : who.came || "")) return shut(); save(setCame, v); }));
+    document.querySelectorAll("[data-left]").forEach((b) => (b.onclick = () => { const v = b.dataset.left ? Number(b.dataset.left) : null;
+      if (v > who.end && ask("left", v, v, (v - who.end) / HOUR)) return;
+      if ((v ?? who.end) === who.to) return shut(); save(setLeft, v); }));
+    document.querySelectorAll("[data-gives]").forEach((b) => (b.onclick = () => { const q = r.back; save(q.kind === "came" ? setCame : setLeft, q.v, b.dataset.gives === "1"); }));
   }
+  document.querySelectorAll("[data-hour]").forEach((b) => (b.onclick = () => { const a = Number(b.dataset.hour); r.light = r.light === a ? null : a; lightHour(r); }));
+  lightHour(r);
   document.querySelectorAll("[data-rc]").forEach((b) => (b.onclick = () => { r.pick = b.dataset.rc; renderRota(); }));
   if (r.ask) {
     const n = r.ask, shut = () => { r.ask = null; renderRota(); };
