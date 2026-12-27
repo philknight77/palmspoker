@@ -3614,18 +3614,24 @@ function closedAdvice(r) {
 const pushAfter = (r) => (r.every === 20 ? 40 : 30) * 60000;
 // the next change is so near that the push waits for it
 const pushSoon = (r, i, now) => !!r.cols[i + 1] && r.cols[i + 1].a - now <= (r.every * 60000) / 3;
-function pushesNow(r, now = Date.now()) {
-  if (r.day !== rotaToday() || !r.people) return [];
-  const i = r.cols.findIndex((c) => c.a <= now && c.z > now); if (i < 0) return [];
-  const dealers = rotaDealers(r), open = openNow(), can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
+function whoSits(r, now) {
+  const i = r.day === rotaToday() && r.people ? r.cols.findIndex((c) => c.a <= now && c.z > now) : -1; if (i < 0) return [];
+  const dealers = rotaDealers(r), open = openNow(), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
   for (const t of rotaTables(r).filter((n) => open.includes(n))) {
     let j = i, d; while (j >= 0 && now - r.cols[j].z <= 2 * HOUR && !(d = dealers.find((x) => at(x, j) === t))) j--;
     if (!d || r.cols.some((c, k) => k > j && k <= i && at(d, k) != null)) continue;
+    out.push({ d, t, i, j });
+  }
+  return out;
+}
+function pushesNow(r, now = Date.now()) {
+  const dealers = r.people ? rotaDealers(r) : [], can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
+  for (const { d, t, i, j } of whoSits(r, now)) {
     const nx = at(d, i + 1); if (pushSoon(r, i, now) && nx != null && nx !== t && dealers.some((x) => at(x, i + 1) === t)) continue; // written already
     let k = j; while (at(d, k - 1) === t) k--;
     const time = now - Math.max(r.cols[k].a, r.since?.[t] || 0);
     // alone on shift there is nobody to push with
-    if (time > pushAfter(r) + 60000 && dealers.some((x) => x !== d && !x.away && x.from <= now && x.to > now && can(x, t))) out.push({ d, t, i, time, open: at(d, i) == null });
+    if (time > pushAfter(r) + 60000 && dealers.some((x) => x.id !== d.id && !x.away && x.from <= now && x.to > now && can(x, t))) out.push({ d, t, i, time, open: at(d, i) == null });
   }
   return out;
 }
@@ -3638,8 +3644,8 @@ function pushMoves(r, list) {
   for (const { d, t } of list) put(d, t);
   for (const { d, t } of list) {
     if (at(d) !== t) { done++; continue; } // moved by the one before
-    const stays = on.includes(d), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x !== d && typeof at(x) !== "number" && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
-    const others = on.filter((y) => y !== d && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => over(b) - over(a));
+    const stays = on.some((x) => x.id === d.id), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x.id !== d.id && typeof at(x) !== "number" && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
+    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => over(b) - over(a));
     if (rest) {
       const y = stays && others[0];
       if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
@@ -3653,12 +3659,35 @@ function pushTip(r) {
   const now = Date.now(), soon = pushSoon(r, list[0].i, now), i = list[0].i + (soon ? 1 : 0), dealers = rotaDealers(r), long = list.length > 3;
   const m = soon ? { whole: true, cells: fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r)) } : pushMoves(r, list), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
   const to = (d) => { const v = m.cells.get(`${d.id}|${i}`); return typeof v === "number" ? `goes to T${v}` : "goes on break"; };
-  const line = ({ d, t, time }) => { const x = m && dealers.find((o) => o !== d && m.cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
-  const also = m && !m.whole ? dealers.filter((o) => !list.some((p) => p.d === o) && !list.some((p) => m.cells.get(`${o.id}|${i}`) === p.t) && m.cells.get(`${o.id}|${i}`) !== r.cells.get(`${o.id}|${i}`)).map((o) => `${esc(o.name)} ${to(o)}.`).join(" ") : "";
+  const line = ({ d, t, time }) => { const x = m && dealers.find((o) => o.id !== d.id && m.cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
+  const also = m && !m.whole ? dealers.filter((o) => !list.some((p) => p.d.id === o.id) && !list.some((p) => m.cells.get(`${o.id}|${i}`) === p.t) && m.cells.get(`${o.id}|${i}`) !== r.cells.get(`${o.id}|${i}`)).map((o) => `${esc(o.name)} ${to(o)}.`).join(" ") : "";
   const html = long ? `<b>Push ${list.map((p) => `T${p.t}`).join(", ")}</b> · the same dealers for ${durText(Math.max(...list.map((p) => p.time)))}.${list.some((p) => p.open) && !soon ? ` The turn from ${hm(r.cols[i].a)} is not written yet.` : ""}` : list.map(line).join("<br>") + (also ? ` ${also}` : "");
   return { key: list.map((p) => `${p.d.id}|${p.t}`).join(), html, moves: m && (m.whole || String([...m.cells]) !== String([...r.cells])) ? m : null, i, soon };
 }
-const pushKey = (r) => { const l = pushesNow(r); return l.map((p) => `${p.d.id}|${p.t}|${Math.floor(p.time / 300000)}|${pushSoon(r, p.i, Date.now())}`).join(); };
+// everybody deals and nobody can go on break (Leo, 27.12): said from 1:30 without one, with who comes next. Not for one dealer alone
+function breakTip(r, now = Date.now()) {
+  const sits = whoSits(r, now); if (sits.length < 2) return null;
+  const dealers = rotaDealers(r), can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`);
+  const empty = (k) => !dealers.some((x) => at(x, k) != null), free = dealers.filter((x) => !x.away && x.from <= now && x.to > now && !sits.some((s) => s.d.id === x.id));
+  const list = [];
+  for (const { d, t, i, j } of sits) {
+    // a turn that was not written is not a break, but after 2 hours of nothing nobody knows
+    let k = j; for (let q = j - 1; q >= 0 && r.cols[k].a - r.cols[q].z <= 2 * HOUR && (typeof at(d, q) === "number" || empty(q)); q--) if (typeof at(d, q) === "number") k = q;
+    const run = now - Math.max(r.cols[k].a, r.since?.[at(d, k)] || 0);
+    if (run >= LONG_RUN && at(d, i + 1) !== "B" && !free.some((x) => can(x, t))) list.push({ d, run });
+  }
+  if (!list.length) return null;
+  list.sort((a, b) => b.run - a.run);
+  const later = dealers.filter((x) => !x.away && x.from > now && x.from < Infinity).sort((a, b) => a.from - b.from), next = later.filter((x) => x.from === later[0].from), and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(", ")} and ${l.at(-1)}` : l[0]);
+  const names = list.slice(0, 3).map((x) => `${esc(x.d.name)} (${durText(x.run)})`); if (list.length > 3) names.push(`${list.length - 3} more`);
+  return { run: list[0].run, html: `<b>Nobody is free for a break</b> · dealing without one: ${and(names)}. ${next.length ? `${and(next.map((x) => esc(x.name)))} ${next.length > 1 ? "start" : "starts"} at ${hm(next[0].from)}.` : "Nobody else starts today."}` };
+}
+// what stands at the top of the page
+function topTip(r) {
+  const p = pushTip(r), b = breakTip(r); if (!p && !b) return null;
+  return { key: `${p?.key || ""}${b ? "|break" : ""}`, html: [p?.html, b?.html].filter(Boolean).join("<br>") };
+}
+const pushKey = (r) => { const l = pushesNow(r), b = breakTip(r); return (b ? `break${Math.floor(b.run / 300000)},` : "") + l.map((p) => `${p.d.id}|${p.t}|${Math.floor(p.time / 300000)}|${pushSoon(r, p.i, Date.now())}`).join(); };
 // a recommendation at the top (Leo, 27.12), the same on every other page of the panel, until it is done; closed, it comes back after 10 minutes if they still sit there
 const pushSeen = { r: null, venue: "", at: 0, key: "", until: 0, busy: false };
 async function pushWatch() {
@@ -3670,7 +3699,7 @@ async function pushWatch() {
     try { await loadRota(r, () => state.venue === venue && !!state.session); } finally { w.busy = false; }
     Object.assign(w, { r, venue, at: Date.now() }); if (away()) return hide();
   }
-  const tip = w.r.err || !w.r.people ? null : pushTip(w.r);
+  const tip = w.r.err || !w.r.people ? null : topTip(w.r);
   if (!tip || (tip.key === w.key && Date.now() < w.until)) return hide();
   let el = document.getElementById("pushTip");
   if (!el) { $app.insertAdjacentHTML("beforebegin", `<div id="pushTip" class="tip push" role="status"><span></span><button class="btn gold">Open the rota</button><button class="mclose" title="Close for 10 minutes">×</button></div>`); el = document.getElementById("pushTip"); }
@@ -3772,7 +3801,7 @@ function renderRota() {
   const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
   const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers);
-  const push = r.people ? pushTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
+  const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end)) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
@@ -3786,7 +3815,7 @@ function renderRota() {
     ${r.err ? `<div class="err">${esc(r.err)}</div>` : ""}
     ${r.sent ? `<div class="sentBox">${r.sent.pushError ? `Saved, but the notifications did not go out (${esc(r.sent.pushError)}). The dealers still see it on their Palms Card.` : r.sent.sent.length ? `Sent to ${esc(r.sent.sent.join(", "))}.` : "Saved. No notification was sent."}${r.sent.missed.length ? `<br><b>Tell in person:</b> ${esc(r.sent.missed.join(", "))} (no notification reaches them).` : ""}</div>` : ""}
     ${!r.people ? (r.err ? "" : `<div class="updated">Loading…</div>`) : `
-    ${push ? `<div class="tip push"><span>${push.html}</span></div>` : ""}
+    ${top ? `<div class="tip push"><span>${top.html}</span></div>` : ""}
     <section class="card planCard">
       <div class="planRow">
         <div class="fld">Change every<div class="seg">${[20, 30].map((m) => `<button class="${m === r.every ? "on" : ""}" data-every="${m}">${m} min</button>`).join("")}</div></div>
