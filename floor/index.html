@@ -611,6 +611,8 @@
   button.tg { border: 1px dashed #8a6a2c; font-family: inherit; cursor: pointer; } button.tg:hover { color: var(--text); }
   .tip { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,154,92,.35); background: rgba(255,154,92,.08); color: #ffc9a3; font-size: 13px; line-height: 1.5; }
   .tip b { color: #ffe3cf; } .tip .btn { flex: none; } .tip.bad { border-color: rgba(255,110,100,.4); background: rgba(255,90,80,.09); color: #ffb9b2; }
+  .tip.push { margin: 0 0 14px; padding: 12px 16px; border-color: rgba(233,199,118,.6); background: #2a2210; color: #f1e3bd; font-size: 14px; } .tip.push b { color: #ffd772; } .tip.push span { flex: 1; }
+  #pushTip { position: sticky; top: 8px; z-index: 40; max-width: 1240px; margin: 10px auto; width: calc(100% - 32px); }
   .rotaTip { position: fixed; left: 50%; bottom: 74px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid #ff9a5c; background: #1d1511; color: #ffd9c0; font-size: 14px; line-height: 1.5; z-index: 58; box-shadow: 0 12px 40px rgba(0,0,0,.6); } .rotaTip > div { flex: 1; } .rotaTip b { color: #fff; } .rotaTip .btn { flex: none; }
   .sched.rota thead th { padding: 0; } .sched.rota thead .dayBtn { padding: 6px 0; }
   .sched.rota.lit tr[data-row]:not(.works):not(.rests) .rname { opacity: .3; }
@@ -3354,7 +3356,7 @@ function saveDraft(r) {
 const newRota = (day) => ({ day, people: null, shift: new Map(), mark: new Map(), came: null, rev: 0, cols: [], cells: new Map(), notes: {}, hand: new Set(), off: new Set(), extra: new Set(), from: "", to: "", every: localStorage.getItem("palms-rota-every") === "20" ? 20 : 30, dirty: false, err: "", sent: null, pick: null, ask: null });
 async function openRota(day) {
   const s = schedOf();
-  document.getElementById("rotaTip")?.remove();
+  document.getElementById("rotaTip")?.remove(); document.getElementById("pushTip")?.remove(); pushSeen.at = 0;
   await flushShifts();
   const r = (s.rota = newRota(day));
   renderRota();
@@ -3543,7 +3545,7 @@ async function rotaTick() {
   const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.who && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
   if (r.day === rotaToday()) { try { await loadTables(); } catch {} if (!idle()) return; }
-  if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r)) renderRota();
+  if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r) || (r.pushed || "") !== pushKey(r)) renderRota();
 }
 setInterval(rotaTick, 15000);
 // 20 or 30 minutes: the columns ahead are cut again, from a full hour; what was played stays.
@@ -3573,7 +3575,10 @@ function planRota(r, fill) {
   const tables = rotaTables(r), a = r.cols.findIndex((c) => c.a === r.from);
   if (fill && !tables.length) return toast("No table is open. Choose a number first");
   if (a < 0 || (r.day === rotaToday() && nextChange(r) < 0)) return toast("The day of the rota is over");
-  if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
+  // a push is due: Fill does it at once, in the turn that is running (Leo, 27.12)
+  const push = fill ? pushTip(r) : null, c = push && r.cols[push.i];
+  if (push?.moves && !push.soon) { keepRota(r, `Push ${hm(c.a)}`); r.cells = push.moves.cells; toast(`Push: filled ${hm(c.a)}–${hm(c.z)}`); }
+  else if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
   else {
     // what has begun stays, everything ahead goes
     const gone = [...r.cells.keys()].filter((k) => r.day !== rotaToday() || Number(k.split("|")[1]) >= a); if (!gone.length) return toast("Nothing is written ahead");
@@ -3604,6 +3609,76 @@ function closedAdvice(r) {
   }
   return out;
 }
+// PUSH (Leo, 27.12): more than half an hour at one table, or 40 minutes when they change every 20, and somebody has to take over. Who sits where now: as written, and where
+// the next turn is not written yet, whoever was there last is still there (for 2 hours; after that nobody keeps this rota)
+const pushAfter = (r) => (r.every === 20 ? 40 : 30) * 60000;
+// the next change is so near that the push waits for it
+const pushSoon = (r, i, now) => !!r.cols[i + 1] && r.cols[i + 1].a - now <= (r.every * 60000) / 3;
+function pushesNow(r, now = Date.now()) {
+  if (r.day !== rotaToday() || !r.people) return [];
+  const i = r.cols.findIndex((c) => c.a <= now && c.z > now); if (i < 0) return [];
+  const dealers = rotaDealers(r), open = openNow(), can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
+  for (const t of rotaTables(r).filter((n) => open.includes(n))) {
+    let j = i, d; while (j >= 0 && now - r.cols[j].z <= 2 * HOUR && !(d = dealers.find((x) => at(x, j) === t))) j--;
+    if (!d || r.cols.some((c, k) => k > j && k <= i && at(d, k) != null)) continue;
+    const nx = at(d, i + 1); if (pushSoon(r, i, now) && nx != null && nx !== t && dealers.some((x) => at(x, i + 1) === t)) continue; // written already
+    let k = j; while (at(d, k - 1) === t) k--;
+    const time = now - Math.max(r.cols[k].a, r.since?.[t] || 0);
+    // alone on shift there is nobody to push with
+    if (time > pushAfter(r) + 60000 && dealers.some((x) => x !== d && !x.away && x.from <= now && x.to > now && can(x, t))) out.push({ d, t, i, time, open: at(d, i) == null });
+  }
+  return out;
+}
+// who goes where: the whole turn when it is not written yet, otherwise only the people concerned: they go to another table, on
+// break only after 1:30 without one. null = nobody can
+function pushMoves(r, list) {
+  const i = list[0].i, c = r.cols[i], dealers = rotaDealers(r), tables = rotaTables(r), can = canDeal(r), cells = new Map(r.cells), at = (d) => cells.get(`${d.id}|${i}`);
+  if (!dealers.some((d) => typeof at(d) === "number")) return { whole: true, cells: fillRota(r.cols, i, tables, dealers, cells, i + 1, can) };
+  const st = rotaShare(r.cols, r.cells, dealers, i + 1), over = (d) => st.get(d.id).over, on = dealers.filter((d) => !d.away && d.from <= Date.now() && d.to >= c.z), put = (d, v) => cells.set(`${d.id}|${i}`, v); let done = 0;
+  for (const { d, t } of list) put(d, t);
+  for (const { d, t } of list) {
+    if (at(d) !== t) { done++; continue; } // moved by the one before
+    const stays = on.includes(d), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x !== d && typeof at(x) !== "number" && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
+    const others = on.filter((y) => y !== d && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => over(b) - over(a));
+    if (rest) {
+      const y = stays && others[0];
+      if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
+      put(rest, t); done++;
+    } else { const y = stays && others.find((x) => can(x, t)); if (y) { put(d, at(y)); put(y, t); done++; } }
+  }
+  return done ? { whole: false, cells } : null;
+}
+function pushTip(r) {
+  const list = pushesNow(r); if (!list.length) return null;
+  const now = Date.now(), soon = pushSoon(r, list[0].i, now), i = list[0].i + (soon ? 1 : 0), dealers = rotaDealers(r), long = list.length > 3;
+  const m = soon ? { whole: true, cells: fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r)) } : pushMoves(r, list), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
+  const to = (d) => { const v = m.cells.get(`${d.id}|${i}`); return typeof v === "number" ? `goes to T${v}` : "goes on break"; };
+  const line = ({ d, t, time }) => { const x = m && dealers.find((o) => o !== d && m.cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
+  const also = m && !m.whole ? dealers.filter((o) => !list.some((p) => p.d === o) && !list.some((p) => m.cells.get(`${o.id}|${i}`) === p.t) && m.cells.get(`${o.id}|${i}`) !== r.cells.get(`${o.id}|${i}`)).map((o) => `${esc(o.name)} ${to(o)}.`).join(" ") : "";
+  const html = long ? `<b>Push ${list.map((p) => `T${p.t}`).join(", ")}</b> · the same dealers for ${durText(Math.max(...list.map((p) => p.time)))}.${list.some((p) => p.open) && !soon ? ` The turn from ${hm(r.cols[i].a)} is not written yet.` : ""}` : list.map(line).join("<br>") + (also ? ` ${also}` : "");
+  return { key: list.map((p) => `${p.d.id}|${p.t}`).join(), html, moves: m && (m.whole || String([...m.cells]) !== String([...r.cells])) ? m : null, i, soon };
+}
+const pushKey = (r) => { const l = pushesNow(r); return l.map((p) => `${p.d.id}|${p.t}|${Math.floor(p.time / 300000)}|${pushSoon(r, p.i, Date.now())}`).join(); };
+// a recommendation at the top (Leo, 27.12), the same on every other page of the panel, until it is done; closed, it comes back after 10 minutes if they still sit there
+const pushSeen = { r: null, venue: "", at: 0, key: "", until: 0, busy: false };
+async function pushWatch() {
+  const w = pushSeen, away = () => !state.venue || !state.session || (state.view === "schedule" && schedOf().mode === "rota"), hide = () => document.getElementById("pushTip")?.remove();
+  if (away()) { w.at = 0; return hide(); }
+  if (document.hidden || w.busy) return;
+  if (w.venue !== state.venue || Date.now() - w.at > 120000 || w.r?.day !== rotaToday()) {
+    const venue = state.venue, r = newRota(rotaToday()); w.busy = true;
+    try { await loadRota(r, () => state.venue === venue && !!state.session); } finally { w.busy = false; }
+    Object.assign(w, { r, venue, at: Date.now() }); if (away()) return hide();
+  }
+  const tip = w.r.err || !w.r.people ? null : pushTip(w.r);
+  if (!tip || (tip.key === w.key && Date.now() < w.until)) return hide();
+  let el = document.getElementById("pushTip");
+  if (!el) { $app.insertAdjacentHTML("beforebegin", `<div id="pushTip" class="tip push" role="status"><span></span><button class="btn gold">Open the rota</button><button class="mclose" title="Close for 10 minutes">×</button></div>`); el = document.getElementById("pushTip"); }
+  if (el.dataset.html !== tip.html) { el.dataset.html = tip.html; el.querySelector("span").innerHTML = tip.html; }
+  el.querySelector(".mclose").onclick = () => { w.key = tip.key; w.until = Date.now() + 600000; hide(); };
+  el.querySelector(".gold").onclick = () => { hide(); if (!state.session) return; state.modal = null; const s = schedOf(); s.mode = "rota"; s.rota = null; openSchedule(); };
+}
+setInterval(pushWatch, 15000);
 const closedText = (a) => `Table ${a.t} closed and <b>${esc(a.x.name)}</b> is free after ${durText(a.mine)} at the tables. <b>${esc(a.y.name)}</b> has dealt ${durText(a.theirs)}: ${esc(a.x.name)} can take T${a.to} at ${hm(a.at)}.`;
 // said under Tables too, where the table is closed
 async function tellClosed(no) {
@@ -3697,6 +3772,7 @@ function renderRota() {
   const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
   const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers);
+  const push = r.people ? pushTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end)) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
@@ -3710,10 +3786,11 @@ function renderRota() {
     ${r.err ? `<div class="err">${esc(r.err)}</div>` : ""}
     ${r.sent ? `<div class="sentBox">${r.sent.pushError ? `Saved, but the notifications did not go out (${esc(r.sent.pushError)}). The dealers still see it on their Palms Card.` : r.sent.sent.length ? `Sent to ${esc(r.sent.sent.join(", "))}.` : "Saved. No notification was sent."}${r.sent.missed.length ? `<br><b>Tell in person:</b> ${esc(r.sent.missed.join(", "))} (no notification reaches them).` : ""}</div>` : ""}
     ${!r.people ? (r.err ? "" : `<div class="updated">Loading…</div>`) : `
+    ${push ? `<div class="tip push"><span>${push.html}</span></div>` : ""}
     <section class="card planCard">
       <div class="planRow">
         <div class="fld">Change every<div class="seg">${[20, 30].map((m) => `<button class="${m === r.every ? "on" : ""}" data-every="${m}">${m} min</button>`).join("")}</div></div>
-        <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(r.from)} to ${hm(r.to)}">Fill the rota · ${hm(r.from)}</button></div>
+        <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(turn.a)} to ${hm(turn.z)}">Fill the rota · ${hm(turn.a)}</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${tables.includes(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameIn(r, n) || "Closed now")}">${n}</button>`).join("")}</div>
       ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : ""}
