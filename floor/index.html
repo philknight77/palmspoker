@@ -519,7 +519,7 @@
   .paintHint { display: block; color: var(--sec); margin-bottom: 10px; }
   @media (min-width: 900px) { .paintRow { position: sticky; top: 0; z-index: 5; background: #0c0c13; margin: 0 -10px 12px; padding: 8px 10px; border-radius: 0 0 12px 12px; } }
   .dsum { text-align: center; min-width: 46px; color: var(--text); font: 700 14px Inter, sans-serif; }
-  .dsum.hol { color: #7fd99a; }
+  .dsum.hol { color: #a4e800; }
   .sched:not(.rota) tr > th:first-child { min-width: 172px; }
   .since { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; } .since > * { flex: 1 1 170px; }
   .since input { color-scheme: dark; } .since b { display: block; padding: 11px 0; font-size: 16px; color: var(--gold); }
@@ -542,10 +542,13 @@
   .sched.lit .tot > td.lday { color: var(--text); font-weight: 700; }
   .sc.away { font-size: 10px !important; background: color-mix(in srgb, var(--c) 20%, #12121b); color: var(--c); font: 600 11px Inter, sans-serif; }
   .sc.over { border-color: var(--c); }
-  .sc .ot { display: block; font: 700 10px/1 Inter, sans-serif; color: #ffb45c; }
+  .sc.sc.sc.over, .sc.sc.sc.away { background: var(--c); color: #12110c; font-weight: 700; } .sc.sc.sc.wink { color: #fff; }
+  .sc .ot { display: block; font: 700 10px/1 Inter, sans-serif; color: #fff; }
+  .sc.sc.sc.over .ot { color: inherit; } .sc.over.changed::after { right: -3px; top: -3px; box-shadow: 0 0 0 1.5px #12121b; }
+  .sched.lit tr.works > td.lday .sc.wink, .sched.lit tr.works > td.lday .sc.wink .ot { color: #fff; }
   .sc:has(.ot) { line-height: 1; font-size: 13px; }
   .psep { width: 1px; height: 24px; background: var(--border); margin: 0 4px; }
-  .paints select.set { border-color: #ffb45c; color: #ffb45c; }
+  .paints select.set { border-color: #fff; color: #fff; }
   .paints select:disabled { opacity: .45; }
   .markWrap { overflow-x: auto; }
   .markSum { border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -2325,17 +2328,22 @@ function bindDrawDay() {
 const schedOf = () => (state.sched ||= { mode: "month", anchor: null, data: null, err: "", paint: null, modal: null, pending: new Map(), marking: new Map(), undos: [], rec: null, light: null, rota: null });
 const SHIFT_HOURS = [7, 15, 16, 17, 18, 19, 20];
 const SHIFT_LEN = 12; // hours (Leo, 24.12)
-const shiftTint = { 7: "#f0d999", 15: "#9fd3c7", 16: "#8fc7a9", 17: "#e9c776", 18: "#e0a05a", 19: "#aeb6e6", 20: "#c49be0" };
+const shiftTint = { 7: "#f7efd2", 15: "#7fd6cf", 16: "#7fb58a", 17: "#ecc04a", 18: "#d98540", 19: "#a3aef0", 20: "#b487dc" };
 const shiftColor = (v) => shiftTint[v] || "#c9c2b2";
 const ROLE_NAME = { room: "Poker Room Manager", manager: "Tournament Director", floor: "Supervisors", dealer: "Dealers" };
 // what can be written on a day besides the shift (Leo, 27.12). Away = not at work: not counted, not in the rota
+// The hours are soft and only tint the box; a mark is strong and fills it (Leo, 27.12). ink = white letters on it. The app has the same colours
 const MARKS = {
-  overday: { name: "Overday", c: "#d7a2ff" },
-  sick: { name: "Sick", c: "#6cc4ff", short: "Sick", away: true },
-  noshow: { name: "No show / no call", c: "#ff7a70", short: "NS", away: true },
-  holiday: { name: "Holiday", c: "#7fd99a", short: "Hol", away: true },
+  overday: { name: "Overday 12 h", c: "#e01fc0", ink: true, len: 12 },
+  overday6: { name: "Overday 6 h", c: "#12c4ff", len: 6 }, // half a shift (Leo, 27.12)
+  sick: { name: "Sick", c: "#3b76ff", ink: true, short: "Sick", away: true },
+  noshow: { name: "No show / no call", c: "#f0281e", ink: true, short: "NS", away: true },
+  holiday: { name: "Holiday", c: "#a4e800", short: "Hol", away: true },
 };
-const OT_COLOR = "#ffb45c";
+const OT_COLOR = "#ffffff";
+const isOver = (x) => !!(x?.m && MARKS[x.m]?.len);
+// the hours of a day: a whole shift, or an overday of 6, and the overtime
+const shiftLen = (x) => (MARKS[x?.m]?.len || SHIFT_LEN) + (x?.ot || 0);
 const isAway = (x) => !!(x?.m && MARKS[x.m]?.away);
 // what a dealer is (Leo, 27.12): seen only in the dealer's own window. The groups 1 and 2 are the place on the page, not a role
 const GRADES = [["dealer:A", "Dealer A"], ["dealer:B", "Dealer B"], ["dealer:inspector", "Inspector"]];
@@ -2409,8 +2417,8 @@ function monthDays() {
 const isWeekend = (d) => [5, 6, 0].includes(new Date(d + "T12:00").getDay());
 function shiftCell(p, d) {
   const c = cellOf(p, d), v = c?.v || "", k = markOf(p, d), mk = MARKS[k?.m];
-  const cls = [isWeekend(d) ? "we" : "", d === ymd(new Date()) ? "today" : "", v === "X" ? "off" : v ? "in" : "none", c?.o != null ? "changed" : "", mk ? (mk.away ? "away" : "over") : ""].join(" ");
-  return { cls, html: (mk?.away ? mk.short : v === "X" ? "×" : v || "·") + (k?.ot ? `<i class="ot">+${k.ot}</i>` : ""), color: mk ? mk.c : v && v !== "X" ? shiftColor(v) : "", title: `${shortDay(d)}: ${mk ? mk.name + ", " : ""}${k?.ot ? `${k.ot} h overtime, ` : ""} ${v === "X" ? "off" : v ? `from ${v}:00` : "not planned"}${c?.o != null ? ` (was ${c.o === "X" ? "off" : c.o + ":00"})` : ""}` };
+  const cls = [isWeekend(d) ? "we" : "", d === ymd(new Date()) ? "today" : "", v === "X" ? "off" : v ? "in" : "none", c?.o != null ? "changed" : "", mk ? (mk.away ? "away" : "over") + (mk.ink ? " wink" : "") : ""].join(" ");
+  return { cls, html: (mk?.away ? mk.short : v === "X" ? "×" : v || "·") + (k?.ot || k?.m === "overday6" ? `<i class="ot">${k.m === "overday6" ? "6h" : ""}${k.ot ? `+${k.ot}` : ""}</i>` : ""), color: mk ? mk.c : v && v !== "X" ? shiftColor(v) : "", title: `${shortDay(d)}: ${mk ? mk.name + ", " : ""}${k?.ot ? `${k.ot} h overtime, ` : ""} ${v === "X" ? "off" : v ? `from ${v}:00` : "not planned"}${c?.o != null ? ` (was ${c.o === "X" ? "off" : c.o + ":00"})` : ""}` };
 }
 // what someone still owes for leaving early: minus = owes, plus = is owed
 const owedBy = (p) => (schedOf().data.hours || []).filter((x) => x.p === p).reduce((a, x) => a + x.h, 0);
@@ -2440,10 +2448,12 @@ function lightDay() {
   if (day) for (const tr of t.querySelectorAll("thead tr, tr[data-row], tr.tot")) tr.children[col]?.classList.add("lday");
 }
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.view === "schedule" && state.sched?.light && !state.sched.modal && !state.sched.drag) { state.sched.light = null; lightDay(); } });
+// a Saturday or Sunday on holiday does not use up a day of it (Leo, 27.12)
+const holidayCounts = (d) => !satSun(d);
 // at the end of the row: the days at work this month, and the days of holiday
 function rowSums(p, days) {
   let work = 0, hol = 0;
-  for (const d of days) { const v = cellOf(p, d)?.v, k = markOf(p, d); if (k?.m === "holiday") hol++; if (v && v !== "X" && !isAway(k)) work++; }
+  for (const d of days) { const v = cellOf(p, d)?.v, k = markOf(p, d); if (k?.m === "holiday" && holidayCounts(d)) hol++; if (v && v !== "X" && !isAway(k)) work++; }
   return { work, hol };
 }
 const sumCells = (p, days) => { const x = rowSums(p, days); return `<td class="dsum" data-work="${p}">${x.work || "–"}</td>${schedOf().data.mark ? `<td class="dsum hol" data-hol="${p}">${x.hol || ""}</td>` : ""}`; };
@@ -2459,13 +2469,13 @@ function monthTotals(days) {
 function markSummary(days) {
   const d = schedOf().data; if (!d.mark?.size) return "";
   const rows = d.people.map((p) => {
-    const x = { overday: 0, ot: 0, sick: 0, noshow: 0, holiday: 0 };
-    for (const day of days) { const k = markOf(p.id, day); if (k?.m) x[k.m]++; if (k?.ot) x.ot += k.ot; }
+    const x = { overday: 0, overday6: 0, ot: 0, sick: 0, noshow: 0, holiday: 0 };
+    for (const day of days) { const k = markOf(p.id, day); if (k?.m && (k.m !== "holiday" || holidayCounts(day))) x[k.m]++; if (k?.ot) x.ot += k.ot; }
     return { p, x };
   }).filter((r) => Object.values(r.x).some(Boolean));
   if (!rows.length) return "";
-  const cols = [["overday", "Overday", MARKS.overday.c, ""], ["ot", "Overtime", OT_COLOR, " h"], ["sick", "Sick", MARKS.sick.c, ""], ["noshow", "No show", MARKS.noshow.c, ""], ["holiday", "Holiday", MARKS.holiday.c, ""]];
-  return `<section class="card" style="margin-top:16px"><div class="cardHead"><h3>This month</h3><span>days, and hours of overtime</span></div>
+  const cols = [["overday", "Overday 12 h", MARKS.overday.c, ""], ["overday6", "Overday 6 h", MARKS.overday6.c, ""], ["ot", "Overtime", OT_COLOR, " h"], ["sick", "Sick", MARKS.sick.c, ""], ["noshow", "No show", MARKS.noshow.c, ""], ["holiday", "Holiday", MARKS.holiday.c, ""]];
+  return `<section class="card" style="margin-top:16px"><div class="cardHead"><h3>This month</h3><span>days, and hours of overtime; holiday without Saturday and Sunday</span></div>
     <div class="markWrap"><table class="markSum"><thead><tr><th></th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(({ p, x }) => `<tr><th>${esc(p.name)}</th>${cols.map(([k, , c, u]) => `<td${x[k] ? ` style="color:${c}"` : ""}>${x[k] ? x[k] + u : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
 }
@@ -2778,7 +2788,7 @@ const satSun = (d) => [6, 0].includes(new Date(d + "T12:00").getDay());
 function rowHour(id) {
   const people = schedOf().data.people, me = people.find((p) => p.id === id); if (me?.role !== "dealer") return null;
   const grp = people.filter((p) => p.role === "dealer" && (p.crew || 1) === (me.crew || 1)), plan = grp.length === ROW_HOURS.length ? String(ROW_HOURS[grp.indexOf(me)]) : null;
-  const vals = (from) => monthDays().filter((d) => d >= from && markOf(id, d)?.m !== "overday").map((d) => { const c = cellOf(id, d); return [d, c?.o ?? c?.v]; }).filter(([d, v]) => isHour(v) && !(v === "16" && satSun(d))).map(([, v]) => v);
+  const vals = (from) => monthDays().filter((d) => d >= from && !isOver(markOf(id, d))).map((d) => { const c = cellOf(id, d); return [d, c?.o ?? c?.v]; }).filter(([d, v]) => isHour(v) && !(v === "16" && satSun(d))).map(([, v]) => v);
   const list = [vals(ymd(new Date())), vals("")].find((l) => l.length); if (!list) return plan;
   const n = new Map(); for (const v of list) n.set(v, (n.get(v) || 0) + 1);
   const top = Math.max(...n.values()), best = [...n.keys()].filter((v) => n.get(v) === top);
@@ -2831,12 +2841,12 @@ function schedModalHtml() {
   const lock = m.over ? null : rowHours(m.p, m.day);
   return `<div class="overlay"><div class="modal">
     <div class="mhead"><div><div class="mtitle">${esc(me.name)}</div><div class="hint">${esc(longDay(m.day))} · ${v ? (v === "X" ? "off" : `from ${v}:00`) : "not planned"}${now?.o != null ? ` · was ${valText(now.o)}` : ""}${mk?.m ? ` · <b style="color:${MARKS[mk.m].c}">${MARKS[mk.m].name}</b>` : ""}${mk?.ot ? ` · <b style="color:${OT_COLOR}">${mk.ot} h overtime</b>` : ""}</div></div><button class="mclose" id="smClose">×</button></div>
-    <div class="slab">${m.over ? "Overday: from what hour?" : "Change the shift"}</div>
+    <div class="slab">${m.over ? `${MARKS[m.over].name}: from what hour?` : "Change the shift"}</div>
     <div class="paints">${[...new Set([...(lock || SHIFT_HOURS.map(String)), ...(v && v !== "X" ? [v] : []), "X", ""])].map((x) => `<button class="paint ${x === v ? "on" : ""}" data-val="${x}" style="--c:${x && x !== "X" ? shiftColor(x) : "#8d8a80"}">${x === "X" ? "Off" : x || "Clear"}</button>`).join("")}
       ${lock ? "" : `<select id="smHour" title="Another hour"><option value="">other hour…</option>${Array.from({ length: 24 }, (_, h) => h).filter((h) => !SHIFT_HOURS.includes(h)).map((h) => `<option value="${h}">${h}:00</option>`).join("")}</select>`}</div>
     ${lock ? `<div class="hint">This row is locked at ${rowHour(m.p)}:00. For another hour ${canDrag() ? "drag the name (the whole month) or this one day onto a row that starts then" : "swap with someone below"}.</div>` : ""}
     ${s.data.mark ? `<div class="slab">Mark the day</div>
-    <div class="paints">${Object.entries(MARKS).map(([k, x]) => `<button class="paint ${mk?.m === k || (k === "overday" && m.over) ? "on" : ""}" data-mark="${k}" style="--c:${x.c}">${x.name}</button>`).join("")}
+    <div class="paints">${Object.entries(MARKS).map(([k, x]) => `<button class="paint ${mk?.m === k || m.over === k ? "on" : ""}" data-mark="${k}" style="--c:${x.c}">${x.name}</button>`).join("")}
       <select id="smOt" class="${mk?.ot ? "set" : ""}" ${atWork ? "" : "disabled"} title="${atWork ? "Hours after the end of the shift" : "Overtime needs a shift on this day"}"><option value="0">${mk?.ot ? "no overtime" : "Overtime…"}</option>${Array.from({ length: 24 }, (_, i) => (i + 1) / 2).map((h) => `<option value="${h}" ${mk?.ot === h ? "selected" : ""}>Overtime ${h} h</option>`).join("")}</select></div>
     ${mk?.m ? `<div class="row"><button class="btn" id="smUnmark">Remove ${MARKS[mk.m].name}${v && v !== "X" ? `, back to ${v}:00` : ""}</button></div>${isAway(mk) ? `<div class="hint">Or choose a shift above: it takes the place of ${MARKS[mk.m].name}.</div>` : ""}` : ""}` : ""}
     ${rowHour(m.p) && canDrag() ? "" : `<div class="slab">Swap with</div>
@@ -2888,7 +2898,7 @@ function bindSchedModal() {
     s.modal = null;
     act(note(valText(val)), () => {
       chooseShift([{ p: m.p, day: m.day, val }]);
-      if (m.over && val && val !== "X") setMarks([{ p: m.p, day: m.day, mark: "overday", ot: markOf(m.p, m.day)?.ot || 0 }]);
+      if (m.over && val && val !== "X") setMarks([{ p: m.p, day: m.day, mark: m.over, ot: markOf(m.p, m.day)?.ot || 0 }]);
     });
     renderMonth();
   };
@@ -2896,7 +2906,7 @@ function bindSchedModal() {
   document.querySelectorAll("[data-mark]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.mark, was = markOf(m.p, m.day), v = cellOf(m.p, m.day)?.v;
     // an extra day needs the hour it starts, when there is no shift yet
-    if (k === "overday" && was?.m !== k && (!v || v === "X")) { m.over = !m.over; return renderMonth(); }
+    if (MARKS[k].len && was?.m !== k && (!v || v === "X")) { m.over = m.over === k ? null : k; return renderMonth(); }
     mark(was?.m === k ? "" : k, MARKS[k].away ? 0 : was?.ot || 0, was?.m === k ? `no ${MARKS[k].name}` : MARKS[k].name);
   }));
   if (by("smUnmark")) by("smUnmark").onclick = () => mark("", 0, "no mark");
@@ -2981,7 +2991,7 @@ function rotaDealers(r) {
     .map((p) => { const k = r.mark.get(p.id);
       // away: the row stays only for the tables already given, and gets no new ones
       if (isAway(k)) return { ...p, h: null, away: MARKS[k.m].name, from: Infinity, to: -Infinity };
-      const v = r.shift.get(p.id), h = v && v !== "X" ? Number(v) : null; const from = h == null ? rotaAt(r.day, "07:00") : rotaAt(r.day, `${h}:00`); return { ...p, h, from, to: h == null ? rotaEnd(r.day) : from + (SHIFT_LEN + (k?.ot || 0)) * HOUR, ot: k?.ot || 0 }; })
+      const v = r.shift.get(p.id), h = v && v !== "X" ? Number(v) : null; const from = h == null ? rotaAt(r.day, "07:00") : rotaAt(r.day, `${h}:00`); return { ...p, h, from, to: h == null ? rotaEnd(r.day) : from + shiftLen(k) * HOUR, ot: k?.ot || 0 }; })
     .sort((a, b) => (a.h ?? 99) - (b.h ?? 99) || a.sort - b.sort);
 }
 // when the first dealer of the evening starts (the 7:00 shift is alone until then)
