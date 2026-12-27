@@ -3347,7 +3347,8 @@ function rotaTables(r) {
   return [...new Set([...open.filter((n) => !r.off.has(n)), ...r.hand])].sort((a, b) => a - b);
 }
 const handKey = (day) => `palms-rota-hand:${state.venue}:${day}`;
-function saveHand(r) { try { r.hand.size || r.off.size ? localStorage.setItem(handKey(r.day), JSON.stringify({ hand: [...r.hand], off: [...r.off], games: Object.fromEntries([...r.hand].map((n) => [n, r.notes[n] || ""])) })) : localStorage.removeItem(handKey(r.day)); } catch {} }
+// The choice goes to the others with Confirm (Leo, 27.12: the pit saw no tables); rev = the rota it was made on top of
+function saveHand(r) { try { r.hand.size || r.off.size || r.rev ? localStorage.setItem(handKey(r.day), JSON.stringify({ rev: r.rev, hand: [...r.hand], off: [...r.off], games: Object.fromEntries([...r.hand].map((n) => [n, r.notes[n] || ""])) })) : localStorage.removeItem(handKey(r.day)); } catch {} }
 const draftKey = (day) => `palms-rota-draft:${state.venue}:${day}`;
 function saveDraft(r) {
   r.dirty = true; r.filled = false;
@@ -3389,7 +3390,10 @@ async function loadRota(r, wanted = () => true) {
     }
     else if (dr) localStorage.removeItem(draftKey(day));
     widenRota(r);
-    const h = JSON.parse(localStorage.getItem(handKey(day)) || "null"); if (h) { r.hand = new Set([...r.hand, ...h.hand]); r.off = new Set(h.off); Object.assign(r.notes, h.games); }
+    const h = JSON.parse(localStorage.getItem(handKey(day)) || "null"); const p = d.picked, mine = h && (!p || h.rev == null || h.rev === r.rev);
+    // chosen here since the last Confirm counts; otherwise what was confirmed, from whichever computer
+    if (p && (!mine || h.rev == null)) { r.hand = new Set([...r.hand, ...p.hand]); r.off = new Set(p.off); }
+    if (mine) { r.hand = new Set([...r.hand, ...h.hand]); r.off = new Set(h.off); Object.assign(r.notes, h.games); }
     for (const k of Object.keys(localStorage)) if (k.startsWith("palms-rota-hand:") && k.slice(-10) < dayAt(rotaToday(), -7)) localStorage.removeItem(k);
     rotaHours(r);
   } catch (e) { r.err = e.message || String(e); }
@@ -3545,6 +3549,12 @@ async function rotaTick() {
   const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.who && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
   if (r.day === rotaToday()) { try { await loadTables(); } catch {} if (!idle()) return; }
+  // confirmed on another computer meanwhile: it comes in by itself, unless something is being written here
+  if (!r.dirty && Date.now() - (r.asked ||= Date.now()) > 60000) {
+    r.asked = Date.now(); const n = newRota(r.day); await loadRota(n, () => idle() && !r.dirty);
+    if (!idle() || r.dirty) return;
+    if (!n.err && n.people && n.rev !== r.rev) { state.sched.rota = n; toast("The rota was confirmed on another computer"); return renderRota(); }
+  }
   if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r) || (r.pushed || "") !== pushKey(r)) renderRota();
 }
 setInterval(rotaTick, 15000);
@@ -3925,9 +3935,9 @@ async function confirmRota(r) {
     const used = [...r.cells.keys()].map((k) => Number(k.split("|")[1])), lo = used.length ? Math.min(...used) : 0, hi = used.length ? Math.max(...used) : 0;
     const cells = [...r.cells].map(([k, t]) => { const [p, i] = k.split("|"); return { p, i: Number(i) - lo, t: t === "B" ? null : t }; });
     const notes = Object.fromEntries(Object.entries(r.notes).filter(([k, v]) => String(v).trim() && rotaTables(r).includes(Number(k))));
-    const d = await floor("POST", { action: "rota-save", venueId: state.venue, day: r.day, rev: r.rev, cols: r.cols.slice(lo, hi + 1), cells, notes });
+    const d = await floor("POST", { action: "rota-save", venueId: state.venue, day: r.day, rev: r.rev, cols: r.cols.slice(lo, hi + 1), cells, notes, hand: [...r.hand], off: [...r.off] });
     localStorage.removeItem(draftKey(r.day));
-    r.rev = d.rev; r.at = new Date().toISOString(); r.dirty = false; r.sent = d;
+    r.rev = d.rev; r.at = new Date().toISOString(); r.dirty = false; r.sent = d; saveHand(r);
     toast("Rota confirmed");
   } catch (e) { r.err = e.message || String(e); }
   r.busy = false;
