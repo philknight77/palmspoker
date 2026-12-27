@@ -3241,7 +3241,7 @@ function shareStep(st, cols, i, dealers, cells) {
     const x = st.get(d.id);
     if (!here.includes(d)) { x.run = 0; x.off = 0; x.last = null; continue; }
     x.over -= (len * n) / here.length;
-    if (works(d)) { x.all += len; x.over += len; x.run += len; x.off = 0; x.last = at(d); }
+    if (works(d)) { x.all += len; x.over += len; x.run += len; x.off = 0; x.last = x.prev = at(d); }
     else { x.rest += len; x.run = 0; x.last = null; if (++x.off === 2) x.dbl++; }
   }
 }
@@ -3266,6 +3266,10 @@ function cheapest(cost) {
   const out = Array(n).fill(-1); for (let j = 1; j <= m; j++) if (p[j]) out[p[j] - 1] = j - 1;
   return out;
 }
+// after a break nobody goes back to the table they left (Leo, 27.12); only when there is no other way, as with one table
+const BACK = 4;
+// the table someone left for the break that ends at box i
+function leftAt(r, p, i) { let j = i - 1; while (j >= 0 && typeof r.cells.get(`${p}|${j}`) !== "number") j--; return j >= 0 && j < i - 1 ? r.cells.get(`${p}|${j}`) : null; }
 // Who deals where in each stretch. can(d, t) = knows the game of the table; fix = who goes where in the first stretch.
 function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = () => true, fix = null) {
   const st = rotaShare(cols, cells, dealers, from), NO = 1e6;
@@ -3276,7 +3280,7 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
     const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id), was = open.indexOf(x.last); return !can(d, t) ? NO * 10 : tired(x) + (x.last === t ? 4 : was >= 0 && open[(was + 1) % open.length] === t ? 0 : 0.2); }),
+      ...free.map((d) => { const x = st.get(d.id), was = open.indexOf(x.last); return !can(d, t) ? NO * 10 : tired(x) + (x.last === t ? 4 : x.last == null && x.prev === t ? BACK : was >= 0 && open[(was + 1) % open.length] === t ? 0 : 0.2); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
       ...open.map(() => NO + (open.length - k) * 5000)]);
     const got = cheapest(cost);
@@ -3294,12 +3298,15 @@ function evenSwap(cols, cells, dealers, from, end, can, skip) {
   const st = rotaShare(cols, cells, dealers, cols.length, skip), over = (d) => st.get(d.id).over, at = (d, i) => cells.get(`${d.id}|${i}`);
   const list = [...dealers].sort((a, b) => over(b) - over(a));
   const run = (d, i) => { let t = cols[i].z - cols[i].a; for (const s of [-1, 1]) for (let j = i + s; j >= 0 && j < cols.length && typeof at(d, j) === "number"; j += s) t += cols[j].z - cols[j].a; return t; };
-  for (const most of [LONG_RUN, LONG_RUN + HOUR / 2]) for (const hi of list) for (const lo of [...list].reverse()) {
+  // the table before or after this box, over the breaks between
+  const near = (d, i, s) => { for (let j = i + s; j >= 0 && j < cols.length; j += s) if (typeof at(d, j) === "number") return at(d, j); };
+  const back = (hi, lo, i, t) => near(lo, i, -1) === t || near(lo, i, 1) === t || (typeof near(hi, i, -1) === "number" && near(hi, i, -1) === near(hi, i, 1));
+  for (const loose of [false, true]) for (const most of [LONG_RUN, LONG_RUN + HOUR / 2]) for (const hi of list) for (const lo of [...list].reverse()) {
     if (over(hi) - over(lo) <= 0) break;
     for (let i = Math.max(0, from); i < end; i++) {
       const c = cols[i], t = at(hi, i);
       if (over(hi) - over(lo) < 2 * (c.z - c.a) - 1000 || skip?.(i)) continue;
-      if (typeof t !== "number" || typeof at(lo, i) === "number" || !(lo.from <= c.a && lo.to >= c.z) || !can(lo, t) || at(lo, i - 1) === t || at(lo, i + 1) === t || run(lo, i) > most + 1000) continue;
+      if (typeof t !== "number" || typeof at(lo, i) === "number" || !(lo.from <= c.a && lo.to >= c.z) || !can(lo, t) || at(lo, i - 1) === t || at(lo, i + 1) === t || run(lo, i) > most + 1000 || (!loose && back(hi, lo, i, t))) continue;
       return { i, hi, lo, t };
     }
   }
@@ -3792,7 +3799,7 @@ function rotaPickHtml(r, dealers) {
   const nos = [...new Set([...rotaTables(r), ...(typeof cur === "number" ? [cur] : [])])].sort((a, b) => a - b);
   return `<div class="overlay"><div class="modal">
     <div class="mhead"><div><div class="mtitle">${esc(d?.name || "")}</div><div class="hint">${hm(c.a)}–${hm(c.z)}</div></div><button class="mclose" id="rpClose">×</button></div>
-    <div class="putList">${nos.map((t) => { const w = who(t); return `<button class="put ${cur === t ? "on" : ""}" data-put="${t}"><b>T${t}</b><span>${esc(gameIn(r, t))}${w ? `<em>${esc(w.name)} is there, they change places</em>` : ""}${d && !canDeal(r)(d, t) ? `<em>does not deal ${missing(r, d, t).map(dealName).join(" and ")}</em>` : ""}</span></button>`; }).join("")}
+    <div class="putList">${nos.map((t) => { const w = who(t); return `<button class="put ${cur === t ? "on" : ""}" data-put="${t}"><b>T${t}</b><span>${esc(gameIn(r, t))}${w ? `<em>${esc(w.name)} is there, they change places</em>` : ""}${d && leftAt(r, d.id, i) === t ? `<em>dealt there before the break</em>` : ""}${d && !canDeal(r)(d, t) ? `<em>does not deal ${missing(r, d, t).map(dealName).join(" and ")}</em>` : ""}</span></button>`; }).join("")}
       <button class="put ${cur === "B" ? "on" : ""}" data-put="B"><b>Break</b></button><button class="put" data-put=""><b>Empty</b></button></div>
     ${nos.length ? "" : `<div class="hint">Choose the tables above first.</div>`}</div></div>`;
 }
