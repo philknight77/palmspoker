@@ -521,6 +521,22 @@
   .dsum { text-align: center; min-width: 46px; color: var(--text); font: 700 14px Inter, sans-serif; }
   .dsum.hol { color: #7fd99a; }
   .sched:not(.rota) tr > th:first-child { min-width: 172px; }
+  .since { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; } .since > * { flex: 1 1 170px; }
+  .since input { color-scheme: dark; } .since b { display: block; padding: 11px 0; font-size: 16px; color: var(--gold); }
+  .dayBtn { display: block; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0 4px; cursor: pointer; border-radius: 8px; }
+  .dayBtn:hover { color: var(--gold); }
+  .dayBtn:focus-visible { outline: 2px solid var(--gold); }
+  .sched:not(.rota) thead th { padding: 0; }
+  .sched td, .sched thead th { transition: opacity .15s; }
+  .sched.lit thead th:not(:first-child):not(.lday), .sched.lit tr[data-row] > td:not(.lday), .sched.lit .tot > td:not(.lday) { opacity: .16; }
+  .sched.lit thead th.lday { background: var(--goldGrad); color: var(--ink); border-radius: 8px; }
+  .sched.lit thead th.lday em, .sched.lit thead th.lday .dayBtn { color: var(--ink); }
+  .sched.lit tr[data-row]:not(.works) > th:first-child, .sched.lit tr[data-row]:not(.works) .pname2 { color: #57534a; }
+  .sched.lit tr.works > th:first-child, .sched.lit tr.works .pname2 { color: #fff; font-weight: 700; }
+  .sched.lit tr:not(.works) > td.lday .sc:not(.away) { opacity: .35; }
+  .sched.lit tr.works > td.lday .sc { background: var(--c); color: #12110c; box-shadow: 0 0 14px color-mix(in srgb, var(--c) 55%, transparent); }
+  .sched.lit tr.works > td.lday .sc .ot { color: #12110c; }
+  .sched.lit .tot > td.lday { color: var(--text); font-weight: 700; }
   .sc.away { font-size: 10px !important; background: color-mix(in srgb, var(--c) 20%, #12121b); color: var(--c); font: 600 11px Inter, sans-serif; }
   .sc.over { border-color: var(--c); }
   .sc .ot { display: block; font: 700 10px/1 Inter, sans-serif; color: #ffb45c; }
@@ -2303,7 +2319,7 @@ function bindDrawDay() {
 // ── Schedule (Leo, 24.12): the month's shifts, and the night's rota of the dealers. A shift is the
 // hour it starts, X is a day off (as in Leo's sheet). Confirming the rota sends every dealer the
 // table and the game to their Palms Card in the app. Tables: supabase/schedule.sql ──
-const schedOf = () => (state.sched ||= { mode: "month", anchor: null, data: null, err: "", paint: null, modal: null, pending: new Map(), marking: new Map(), undos: [], rec: null, rota: null });
+const schedOf = () => (state.sched ||= { mode: "month", anchor: null, data: null, err: "", paint: null, modal: null, pending: new Map(), marking: new Map(), undos: [], rec: null, light: null, rota: null });
 const SHIFT_HOURS = [7, 15, 16, 17, 18, 19, 20];
 const SHIFT_LEN = 12; // hours (Leo, 24.12)
 const shiftTint = { 7: "#f0d999", 15: "#9fd3c7", 16: "#8fc7a9", 17: "#e9c776", 18: "#e0a05a", 19: "#aeb6e6", 20: "#c49be0" };
@@ -2318,6 +2334,24 @@ const MARKS = {
 };
 const OT_COLOR = "#ffb45c";
 const isAway = (x) => !!(x?.m && MARKS[x.m]?.away);
+// what a dealer is (Leo, 27.12): seen only in the dealer's own window. The groups 1 and 2 are the place on the page, not a role
+const GRADES = [["dealer:A", "Dealer A"], ["dealer:B", "Dealer B"], ["dealer:inspector", "Inspector"]];
+const JOBS = [["floor", "Supervisor"], ["manager", "Tournament Director"], ["room", "Poker Room Manager"]];
+function roleOptions(m) {
+  const graded = schedOf().data.people.some((p) => "grade" in p), dealer = m.role === "dealer", cur = dealer ? `dealer:${m.grade || ""}` : m.role;
+  const first = !graded || !(dealer || !m.id) ? [["dealer:", "Dealer"]] : [...(dealer && !m.grade ? [["dealer:", m.id ? "not chosen yet" : "choose…"]] : []), ...GRADES];
+  return [...first, ...JOBS].map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
+}
+// how long someone has worked here (Leo, 27.12), from the first day at work to today
+function serviceText(from) {
+  if (!/^[12]\d{3}-\d{2}-\d{2}$/.test(from || "")) return "";
+  const today = ymd(new Date()), [y, m, d] = from.split("-").map(Number), [ty, tm, td] = today.split("-").map(Number);
+  const n = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  if (from > today) return "not started yet";
+  const months = (ty - y) * 12 + tm - m - (td < d ? 1 : 0);
+  if (months < 1) { const days = Math.round((Date.parse(today) - Date.parse(from)) / 86400000); return days ? n(days, "day") : "first day today"; }
+  return [months >= 12 ? n(Math.floor(months / 12), "year") : "", months % 12 ? n(months % 12, "month") : ""].filter(Boolean).join(" ");
+}
 const PHONE_NOTE = {
   ok: "Gets the rota on the phone",
   "no-card": "No card number on the schedule yet: the rota cannot reach this dealer",
@@ -2389,6 +2423,20 @@ function hoursModalHtml(m) {
     <div class="err" id="smErr"></div>
     ${list.length ? `<div class="hrList">${list.map((x) => `<div><b class="${x.h < 0 ? "neg" : ""}">${hoursText(x.h)}</b><span>${esc(x.n || (x.h < 0 ? "left early" : "gave back"))} · ${esc(shortDay(x.d))}</span><button class="round" data-hdel="${x.id}" title="Remove this line">×</button></div>`).join("")}</div>` : ""}</div></div>`;
 }
+// a tap on a date at the top: that day lights up with whoever works then, the rest goes dark (Leo, 27.12)
+function lightDay() {
+  const s = schedOf(), t = document.querySelector(".sched:not(.rota)"); if (!t || !s.data) return;
+  const day = monthDays().includes(s.light) ? s.light : null, col = day ? monthDays().indexOf(day) + 1 : -1;
+  t.classList.toggle("lit", !!day);
+  t.querySelectorAll(".lday").forEach((x) => x.classList.remove("lday"));
+  t.querySelectorAll("[data-light]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.light === day));
+  for (const tr of t.querySelectorAll("tr[data-row]")) {
+    const v = day && cellOf(tr.dataset.row, day)?.v;
+    tr.classList.toggle("works", !!v && v !== "X" && !isAway(markOf(tr.dataset.row, day)));
+  }
+  if (day) for (const tr of t.querySelectorAll("thead tr, tr[data-row], tr.tot")) tr.children[col]?.classList.add("lday");
+}
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.view === "schedule" && state.sched?.light && !state.sched.modal && !state.sched.drag) { state.sched.light = null; lightDay(); } });
 // at the end of the row: the days at work this month, and the days of holiday
 function rowSums(p, days) {
   let work = 0, hol = 0;
@@ -2529,14 +2577,14 @@ function renderMonth() {
     ${s.err ? `<div class="err">${esc(s.err)}</div>` : ""}
     ${!d ? (s.err ? "" : `<div class="updated">Loading…</div>`) : `
     <section class="card">
-      <span class="hint paintHint">Tap a day to change it.${canMove ? " Drag a name onto another: they change places and the hours stay on the row." : ""} Drag a day onto another to swap only the two. To fill many: pick a shift here, then drag over the days.</span>
+      <span class="hint paintHint">Tap a date to light up who works then, a box to change it. ${canMove ? "Drag a name onto another: they change places, the hours stay. " : ""}Drag a box onto another to swap the two. To fill many: pick a shift, then drag over the days.</span>
       <div class="paintRow"><div class="paints">${[...SHIFT_HOURS.map(String), "X", ""].map((v) => `<button class="paint ${s.paint === v ? "on" : ""}" data-paint="${v}" style="--c:${v && v !== "X" ? shiftColor(v) : "#8d8a80"}">${v === "X" ? "Off" : v || "Clear"}</button>`).join("")}${d.mark ? `<span class="psep"></span>${Object.entries(MARKS).filter(([, x]) => x.away).map(([k, x]) => `<button class="paint ${s.paint === "m:" + k ? "on" : ""}" data-paint="m:${k}" style="--c:${x.c}">${x.name}</button>`).join("")}` : ""}</div>
         <div class="undoBox"><span id="schUndoText"></span><button class="btn" id="schUndo">↶ Undo</button></div></div>
       ${!d.people.length ? `<div class="empty">Nobody is on the schedule yet.</div>` : `
       <div class="schedScroll ${s.paint != null ? "painting" : ""}"><table class="sched">
-        <thead><tr><th></th>${days.map((x) => { const w = new Date(x + "T12:00"); return `<th class="${isWeekend(x) ? "we" : ""} ${x === ymd(new Date()) ? "today" : ""}"><em>${w.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2)}</em>${w.getDate()}</th>`; }).join("")}${d.hours ? `<th title="Hours to give back"><em>hours</em>owed</th>` : ""}<th title="Days at work this month, without sick, no show and holiday"><em>days</em>work</th>${d.mark ? `<th title="Days of holiday this month"><em>days</em>holiday</th>` : ""}</tr></thead>
+        <thead><tr><th></th>${days.map((x) => { const w = new Date(x + "T12:00"); return `<th class="${isWeekend(x) ? "we" : ""} ${x === ymd(new Date()) ? "today" : ""}" data-lday="${x}"><button class="dayBtn" data-light="${x}" title="Show who works on ${esc(shortDay(x))}"><em>${w.toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2)}</em>${w.getDate()}</button></th>`; }).join("")}${d.hours ? `<th title="Hours to give back"><em>hours</em>owed</th>` : ""}<th title="Days at work this month, without sick, no show and holiday"><em>days</em>work</th>${d.mark ? `<th title="Days of holiday this month"><em>days</em>holiday</th>` : ""}</tr></thead>
         ${groups.map(({ label, people, key }) => `<tbody><tr class="gr" data-grp="${key}"><th>${esc(label)}</th><td colspan="${days.length + endCols()}"></td></tr>
-          ${people.map((p, n) => `<tr class="${n % 2 ? "bandB" : "bandA"} ${p.active ? "" : "left"}" data-row="${p.id}" data-grp="${key}"><th ${canMove ? `class="grab"` : ""}>${phoneDot(p)}${d.owner ? `<button class="pname2" data-person="${p.id}" title="Tap: name, group and card number.${canMove ? " Drag onto another name: they change places. Drag onto the title of the other group: goes there with the same hours." : ""}">${esc(p.name)}</button>` : esc(p.name)}</th>${days.map((x) => { const c = shiftCell(p.id, x); return `<td class="${isWeekend(x) ? "we" : ""}"><button class="sc ${c.cls}" data-c="${p.id}|${x}" title="${esc(c.title)}" style="--c:${c.color}">${c.html}</button></td>`; }).join("")}${d.hours ? (() => { const h = owedBy(p.id); return `<td><button class="hr ${h < 0 ? "neg" : ""}" data-hr="${p.id}" title="Hours to give back: tap to add">${h ? hoursText(h) : "·"}</button></td>`; })() : ""}${sumCells(p.id, days)}</tr>`).join("")}</tbody>`).join("")}
+          ${people.map((p, n) => `<tr class="${n % 2 ? "bandB" : "bandA"} ${p.active ? "" : "left"}" data-row="${p.id}" data-grp="${key}"><th ${canMove ? `class="grab"` : ""}>${phoneDot(p)}${d.owner ? `<button class="pname2" data-person="${p.id}" title="Tap: name, role and card number.${canMove ? " Drag onto another name: they change places. Drag onto the title of the other group: goes there with the same hours." : ""}">${esc(p.name)}</button>` : esc(p.name)}</th>${days.map((x) => { const c = shiftCell(p.id, x); return `<td class="${isWeekend(x) ? "we" : ""}"><button class="sc ${c.cls}" data-c="${p.id}|${x}" title="${esc(c.title)}" style="--c:${c.color}">${c.html}</button></td>`; }).join("")}${d.hours ? (() => { const h = owedBy(p.id); return `<td><button class="hr ${h < 0 ? "neg" : ""}" data-hr="${p.id}" title="Hours to give back: tap to add">${h ? hoursText(h) : "·"}</button></td>`; })() : ""}${sumCells(p.id, days)}</tr>`).join("")}</tbody>`).join("")}
         <tbody id="schedTot">${monthTotals(days)}</tbody>
       </table></div>
       <div class="rnote"><i class="pdot ok"></i> gets the rota on the phone &nbsp; <i class="pdot no-card"></i> not yet${unreached ? ` (${unreached} dealer${unreached === 1 ? "" : "s"}: ${d.owner ? "tap the name and add the card number" : "the owner adds the card number"}; the dealer also needs the app with that card verified)` : ""} &nbsp; <i class="chdot"></i> changed by hand${d.mark ? " &nbsp; NS = no show / no call &nbsp; Hol = holiday" : ""}</div>`}
@@ -2549,13 +2597,15 @@ function renderMonth() {
     if (left != null) scr.scrollLeft = left;
     else { const t = scr.querySelector("thead .today"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - scr.clientWidth / 2); }
   }
-  const go = (dir) => { s.anchor = shiftAnchor("month", s.anchor, dir); s.modal = null; s.undos = []; openSchedule(); };
+  const go = (dir) => { s.anchor = shiftAnchor("month", s.anchor, dir); s.modal = null; s.undos = []; s.light = null; openSchedule(); };
   document.getElementById("mPrev").onclick = () => go(-1);
   document.getElementById("mNext").onclick = () => go(1);
   document.getElementById("addPerson")?.addEventListener("click", () => { s.modal = { kind: "person", role: "dealer", crew: 1, name: "", card: "", active: true }; renderMonth(); });
   document.querySelectorAll("[data-paint]").forEach((b) => (b.onclick = () => { s.paint = s.paint === b.dataset.paint ? null : b.dataset.paint; renderMonth(); }));
   document.querySelectorAll("[data-person]").forEach((b) => (b.onclick = () => { const p = d.people.find((x) => x.id === b.dataset.person); s.modal = { kind: "person", ...p, card: p.card || "" }; renderMonth(); }));
   const table = document.querySelector(".sched");
+  document.querySelectorAll("[data-light]").forEach((b) => (b.onclick = () => { s.light = s.light === b.dataset.light ? null : b.dataset.light; lightDay(); }));
+  lightDay();
   if (table) {
     const cell = (e) => e.target.closest?.("[data-c]");
     const putOne = (p, day) => { if (s.paint.startsWith("m:")) setMarks([{ p, day, mark: s.paint.slice(2), ot: 0 }]); else chooseShift([{ p, day, val: s.paint }]); };
@@ -2647,6 +2697,7 @@ function savedSoon() {
   if (tot) tot.innerHTML = monthTotals(monthDays());
   if (sum) sum.innerHTML = markSummary(monthDays());
   document.querySelectorAll("[data-work]").forEach((el) => { const x = rowSums(el.dataset.work, monthDays()), h = document.querySelector(`[data-hol="${el.dataset.work}"]`); el.textContent = x.work || "–"; if (h) h.textContent = x.hol || ""; });
+  lightDay();
   clearTimeout(s.timer); s.timer = setTimeout(flushShifts, 700);
 }
 function writeMark(p, day, mark, ot) {
@@ -2697,7 +2748,10 @@ function schedModalHtml() {
   if (m.kind === "person") return `<div class="overlay"><div class="modal">
     <div class="mhead"><div class="mtitle">${m.id ? "Person" : "New person"}</div><button class="mclose" id="smClose">×</button></div>
     <label class="fld">Name<input id="pnName" value="${esc(m.name)}" maxlength="60" /></label>
-    <label class="fld">Role<select id="pnRole">${[["dealer1", "Dealer · group 1"], ["dealer2", "Dealer · group 2"], ["floor", "Supervisor"], ["manager", "Tournament Director"], ["room", "Poker Room Manager"]].map(([v, l]) => `<option value="${v}" ${v === (m.role === "dealer" ? "dealer" + (m.crew || 1) : m.role) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+    <label class="fld">Role<select id="pnRole">${roleOptions(m)}</select></label>
+    ${m.id ? "" : `<label class="fld" id="pnCrewBox">Place on the schedule<select id="pnCrew"><option value="1">group 1</option><option value="2">group 2</option></select></label>`}
+    ${people.some((p) => "started" in p) ? `<div class="since"><label class="fld">First day at work<input type="date" id="pnStart" value="${esc(m.started || "")}" min="1970-01-01" /></label>
+      <div class="fld">Length of service<b id="pnServ"></b></div></div>` : ""}
     <label class="fld">Casino card number<input id="pnCard" inputmode="numeric" value="${esc(m.card)}" placeholder="the number on the Palms card" /></label>
     <div class="hint">${m.id && m.role === "dealer" ? esc(PHONE_NOTE[m.phone]) + ". " : ""}The rota goes to the Palms Card in the app that is verified with this number.</div>
     ${m.id ? `<label class="chk"><input type="checkbox" id="pnGone" ${m.active ? "" : "checked"} /> No longer works here (past months stay)</label>` : ""}
@@ -2732,7 +2786,7 @@ function bindSchedModal() {
   const s = schedOf(), m = s.modal, by = (id) => document.getElementById(id);
   const shut = () => { s.modal = null; renderMonth(); };
   by("smClose").onclick = shut;
-  document.querySelector(".overlay").onclick = (e) => e.target.classList.contains("overlay") && shut();
+  document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); }; // no value back: false would cancel the click on a checkbox inside
   if (m.kind === "hours") {
     const send = async (body) => {
       try { await floor("POST", { venueId: state.venue, ...body }); await loadMonth(); toast("Saved"); if (state.view === "schedule" && s.mode === "month") renderMonth(); }
@@ -2746,12 +2800,21 @@ function bindSchedModal() {
     return;
   }
   if (m.kind === "person") {
+    by("pnRole").onchange = () => { if (by("pnCrewBox")) by("pnCrewBox").style.display = by("pnRole").value.startsWith("dealer") ? "" : "none"; };
+    // it counts along while the date is being chosen; for one who has left it would go on growing, so it is not shown
+    const serve = () => { if (by("pnServ")) by("pnServ").textContent = by("pnGone")?.checked ? "no longer works here" : serviceText(by("pnStart").value) || "–"; };
+    serve();
+    if (by("pnStart")) by("pnStart").oninput = serve;
+    by("pnGone")?.addEventListener("change", serve);
     by("pnSave").onclick = async () => {
-      const role = by("pnRole").value, btn = by("pnSave"); btn.disabled = true;
-      Object.assign(m, { name: by("pnName").value, card: by("pnCard").value, role: role.replace(/\d$/, ""), crew: Number(role.match(/\d$/)?.[0]) || null, active: !by("pnGone")?.checked });
+      if (by("pnStart")?.validity.badInput) { by("smErr").textContent = "Check the first day at work"; return; }
+      const [role, grade] = by("pnRole").value.split(":"), btn = by("pnSave");
+      if (!m.id && role === "dealer" && !grade && s.data.people.some((p) => "grade" in p)) { by("smErr").textContent = "Choose the role"; return; }
+      btn.disabled = true;
+      Object.assign(m, { name: by("pnName").value, card: by("pnCard").value, role, grade: grade || null, crew: role === "dealer" ? Number(by("pnCrew")?.value) || m.crew || 1 : null, active: !by("pnGone")?.checked, ...(by("pnStart") ? { started: by("pnStart").value } : {}) });
       try {
         await flushShifts();
-        await floor("POST", { action: "sched-person", venueId: state.venue, id: m.id, name: m.name, card: m.card, role: m.role, crew: m.crew, active: m.active });
+        await floor("POST", { action: "sched-person", venueId: state.venue, id: m.id, name: m.name, card: m.card, role: m.role, grade: m.grade, crew: m.crew, active: m.active, started: m.started });
         await loadMonth(); toast("Saved"); shut();
       } catch (e) { btn.disabled = false; by("smErr").textContent = e.message; }
     };
@@ -2974,7 +3037,7 @@ function renderRota() {
   if (r.pick) {
     const shut = () => { r.pick = null; renderRota(); };
     by("rpClose").onclick = shut;
-    document.querySelector(".overlay").onclick = (e) => e.target.classList.contains("overlay") && shut();
+    document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); }; // no value back: false would cancel the click on a checkbox inside
     document.querySelectorAll("[data-put]").forEach((b) => (b.onclick = () => {
       const v = b.dataset.put; v === "" ? r.cells.delete(r.pick) : r.cells.set(r.pick, v === "B" ? "B" : Number(v));
       r.pick = null; r.sent = null; saveDraft(r); renderRota();
@@ -3028,9 +3091,49 @@ function render() {
   renderPanel();
 }
 
+// ── After a reload the panel comes back where it was (Leo, 27.12): the page, the month, the day and how far
+// down. Kept for this browser tab only, so opening the panel anew or signing in still starts at Tables ──
+const PLACE_KEY = "palms-floor-place";
+function savePlace() {
+  if (!state.placed || !state.session || !state.venue) return; // still loading: keep what is there
+  const s = state.sched, st = state.stats, r = state.room, d = state.draws;
+  const scr = document.querySelector(".schedScroll");
+  try {
+    sessionStorage.setItem(PLACE_KEY, JSON.stringify({
+      user: state.session.user.id, venue: state.venue, view: state.view, y: Math.round(scrollY), x: scr ? Math.round(scr.scrollLeft) : null,
+      sched: s && { mode: s.mode, month: s.anchor && ymd(s.anchor), light: s.light, day: s.rota?.day },
+      stats: st && { mode: st.mode, period: st.period, at: ymd(st.anchor) },
+      room: r && { at: ymd(r.anchor), day: r.day, hour: r.hour },
+      draws: d && { month: d.month, day: d.sel?.day },
+    }));
+  } catch {}
+}
+function readPlace() {
+  try { const p = JSON.parse(sessionStorage.getItem(PLACE_KEY) || "null"); return p && p.user === state.session.user.id && p.venue === state.venue ? p : null; } catch { return null; }
+}
+async function goPlace(p) {
+  const at = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(x || "") ? new Date(x + "T12:00") : new Date());
+  // every page is put back, not only the open one: going from Schedule to Stats shows the same period
+  if (p.stats) Object.assign(statsOf(), { mode: p.stats.mode, period: p.stats.period, anchor: at(p.stats.at) });
+  if (p.room) Object.assign(roomOf(), { anchor: at(p.room.at), day: p.room.day || null, hour: p.room.hour ?? null });
+  if (p.sched) { schedOf().mode = p.sched.mode === "rota" ? "rota" : "month"; if (p.sched.month) schedOf().anchor = at(p.sched.month); schedOf().light = p.sched.light || null; }
+  state.view = ["cash", "limits", "stats", "schedule", "draws"].includes(p.view) || (p.view === "staff" && state.owner) ? p.view : "cash";
+  const view = state.view;
+  if (view === "staff") { await loadStaff(); render(); }
+  else if (view === "stats") await reloadStats();
+  else if (view === "schedule") await (p.sched?.mode === "rota" && p.sched.day ? openRota(p.sched.day) : openSchedule());
+  else if (view === "draws") { await openDraws((p.draws?.month || monthOf(gamingDay())) + "-01"); if (p.draws?.day && state.view === "draws") await openDrawDay(p.draws.day); }
+  else render();
+  if (state.view !== view) return; // the person went elsewhere meanwhile
+  const scr = document.querySelector(".schedScroll");
+  if (scr && p.x != null) scr.scrollLeft = p.x;
+  window.scrollTo(0, p.y || 0);
+}
+window.addEventListener("pagehide", savePlace);
+
 async function start(session) {
-  state.session = session;
-  if (!session) { state.venue = null; state.owner = false; state.step = "email"; state.login = "password"; return render(); }
+  state.session = session; state.placed = false;
+  if (!session) { sessionStorage.removeItem(PLACE_KEY); state.venue = null; state.owner = false; state.step = "email"; state.login = "password"; return render(); }
   $app.innerHTML = `<div class="updated">Loading…</div>`;
   try {
     const { venues, owner, name, mustChange } = await floor("GET");
@@ -3047,8 +3150,11 @@ async function start(session) {
   if (state.freshSignIn && state.venue) {
     state.freshSignIn = false;
     await playIntro(`Welcome ${state.name}`);
+    sessionStorage.removeItem(PLACE_KEY); // a new sign-in starts at Tables
   }
-  render();
+  const place = state.venue && !state.mustChange ? readPlace() : null;
+  if (place) { try { await goPlace(place); } catch (e) { toast(e.message); state.view = "cash"; render(); } } else render();
+  state.placed = true;
 }
 
 // The intro after signing in (Leo, 23.11): the logo alone, then "Welcome Ani
@@ -3096,7 +3202,8 @@ sb.auth.onAuthStateChange((_e, session) => {
 });
 // coming from the start page's sign-in: play the welcome intro once
 if (new URLSearchParams(location.search).has("welcome")) { state.freshSignIn = true; history.replaceState(null, "", location.pathname); }
-sb.auth.getSession().then(({ data }) => start(data.session));
+// (the line above may have started it already: twice would load everything again)
+sb.auth.getSession().then(({ data }) => { if (!data.session || data.session.user.id !== state.session?.user?.id) start(data.session); });
 
 // live: other staff (or the app) change tables too
 // the room plan on a wide screen, the list on a phone: switch when the window crosses over
