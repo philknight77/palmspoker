@@ -527,6 +527,7 @@
   .rowH { display: inline-block; box-sizing: border-box; width: 24px; margin-right: 7px; padding: 1px 0; border-radius: 6px; text-align: center; font-style: normal; font-size: 11px; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
   .navN { font: 700 11px/18px Inter, sans-serif; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #f0281e; color: #fff; text-align: center; display: inline-block; letter-spacing: 0; } .navN[hidden] { display: none; }
   .reqCard { margin-bottom: 16px; } .req { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--border); font-size: 14px; } .req span { display: block; color: var(--sec); font-size: 13px; margin-top: 2px; }
+  .req > div:first-child { flex: 1 1 240px; min-width: 0; } .req .left { color: var(--gold); } .req .left b { color: inherit; font-weight: 700; }
   .req em { font-style: normal; color: var(--sec); font-size: 13px; } .req.soft { color: var(--sec); } .req.soft b { color: var(--text); font-weight: 600; } .req .approved { color: #a4e800; } .req .refused { color: #ff7a70; } .reqBtns { display: flex; gap: 8px; } .reqBtns .sure { outline: 2px solid var(--gold); outline-offset: 2px; }
   .reqCard details { border-top: 1px solid var(--border); padding-top: 10px; } .reqCard summary { cursor: pointer; color: var(--sec); font-size: 13px; }
   .tellList { display: grid; gap: 10px; max-height: 38vh; overflow: auto; margin-top: 12px; font-size: 14px; } .tellList span { display: block; color: var(--sec); font-size: 13px; line-height: 1.5; } .tellList i { color: var(--muted); font-size: 12px; }
@@ -2406,7 +2407,8 @@ async function loadMonth() {
     const d = await floor("POST", { action: "sched-month", venueId: state.venue, from: want, to: ymd(t) });
     if (ymd(periodRange("month", schedOf().anchor)[0]) !== want) return; // another month was asked for meanwhile
     s.data = { ...d, cell: new Map(d.shifts.map((x) => [`${x.p}|${x.d}`, x])), mark: d.marks ? new Map(d.marks.map((x) => [`${x.p}|${x.d}`, x])) : null };
-    s.err = "";
+    s.data.from = want; s.err = "";
+    if (openReqs().length) loadReqDays(); // the days outside this month
   } catch (e) { s.data = null; s.err = e.message || String(e); }
 }
 function renderSchedule() { return schedOf().mode === "rota" ? renderRota() : renderMonth(); }
@@ -2595,13 +2597,48 @@ async function loadRequests() {
   state.reqs = { ...(state.reqs?.user === user ? state.reqs : { list: [] }), user, asked: Date.now() };
   try { const r = await floor("POST", { action: "sched-requests", venueId: venue }); if (state.session?.user.id === user) state.reqs.list = r.requests || []; } catch { return; }
   const b = document.getElementById("reqN"), n = openReqs().length; if (b) { b.textContent = n; b.hidden = !n; }
-  const box = document.getElementById("schReq"); if (box && !box.querySelector(".sure") && !state.reqs.busy) { box.innerHTML = requestsHtml(); bindRequests(); }
+  showRequests();
+  if (state.view === "schedule" && schedOf().data) loadReqDays();
 }
 setInterval(() => { if (state.venue && state.session && !document.hidden && (state.reqs?.user !== state.session.user.id || Date.now() - state.reqs.asked > 180000)) loadRequests(); }, 5000);
 const reqDays = (r) => { let n = 0; for (let t = Date.parse(r.day + "T12:00:00Z"); t <= Date.parse(r.until + "T12:00:00Z"); t += 864e5) if (![0, 6].includes(new Date(t).getUTCDay())) n++; return `${n} day${n === 1 ? "" : "s"}`; };
+// who stays at work if the holiday is approved (Leo, 27.12): counted from the month on the screen, else from those days asked for apart
+const reqSpan = (r) => { const out = []; for (let t = Date.parse(r.day + "T12:00:00Z"); t <= Date.parse(r.until + "T12:00:00Z"); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10)); return out; };
+function reqSource(r) {
+  const s = schedOf(), d = s.data;
+  if (d && s.anchor) { const m = monthDays(); if (d.from === m[0] && r.day >= m[0] && r.until <= m[m.length - 1]) return { people: d.people, cell: d.cell, mark: d.mark || new Map() }; }
+  return state.reqs.days?.[r.id];
+}
+async function loadReqDays() {
+  const q = state.reqs, need = openReqs().filter((r) => r.kind === "holiday" && !(schedOf().data && r.day >= monthDays()[0] && r.until <= monthDays().at(-1)));
+  await Promise.all(need.map(async (r) => {
+    try {
+      const d = await floor("POST", { action: "sched-month", venueId: state.venue, from: r.day, to: r.until }), by = (l) => new Map((l || []).map((x) => [`${x.p}|${x.d}`, x]));
+      (q.days ||= {})[r.id] = { people: d.people, cell: by(d.shifts), mark: by(d.marks) };
+    } catch {}
+  }));
+  if (need.length) showRequests();
+}
+function leftHtml(r) {
+  const src = r.kind === "holiday" && r.status === "waiting" && reqSource(r); if (!src) return "";
+  const me = src.people.find((p) => p.name === r.who); if (!me || !["dealer", "floor"].includes(me.role)) return "";
+  const at = (p, d) => { const v = src.cell.get(`${p}|${d}`)?.v; return !!v && v !== "X" && !isAway(src.mark.get(`${p}|${d}`)); };
+  const same = src.people.filter((p) => p.role === me.role), days = reqSpan(r), job = (n) => `${n} ${me.role === "dealer" ? "dealer" : "supervisor"}${n === 1 ? "" : "s"}`;
+  if (!days.some((d) => src.cell.has(`${me.id}|${d}`))) return `<span class="left">The shifts for these days are not entered yet</span>`;
+  const list = days.filter((d) => at(me.id, d)).map((d) => ({ d, now: same.filter((p) => at(p.id, d)).length }));
+  if (!list.length) return `<span class="left">No shift on these days, nobody is missing</span>`;
+  // a long one: the four days with the fewest people
+  const show = [...list].sort((a, b) => a.now - b.now || (a.d < b.d ? -1 : 1)).slice(0, 4).sort((a, b) => (a.d < b.d ? -1 : 1)), rest = list.length - show.length;
+  return `<span class="left">If approved: ${show.map((x) => `${esc(shortDay(x.d))} <b>${job(x.now - 1)}</b> left, now ${x.now}`).join(" · ")}${rest ? ` · ${rest} more day${rest === 1 ? "" : "s"} with as many or more` : ""}</span>`;
+}
+// not while someone is about to press Yes
+function showRequests() {
+  const box = document.getElementById("schReq"); if (!box || box.querySelector(".sure") || state.reqs?.busy) return;
+  box.innerHTML = requestsHtml(); bindRequests();
+}
 function requestsHtml() {
   const all = state.reqs?.list || []; if (!all.length) return "";
-  const what = (r) => (r.kind === "holiday" ? `<b>${esc(r.who)}</b> · holiday<span>${esc(r.text)} · ${reqDays(r)}</span>` : `<b>${esc(r.who)}</b> and <b>${esc(r.other)}</b> · swap<span>${esc(r.text)}</span>`);
+  const what = (r) => (r.kind === "holiday" ? `<b>${esc(r.who)}</b> · holiday<span>${esc(r.text)} · ${reqDays(r)}</span>${leftHtml(r)}` : `<b>${esc(r.who)}</b> and <b>${esc(r.other)}</b> · swap<span>${esc(r.text)}</span>`);
   const wait = openReqs(), asked = all.filter((r) => r.status === "asked"), done = all.filter((r) => r.done).sort((a, b) => (a.done < b.done ? 1 : -1));
   const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return `<section class="card reqCard"><div class="cardHead"><h3>Requests</h3><span>${wait.length ? `${wait.length} waiting for an answer` : "nothing waiting"}</span></div>
@@ -2687,7 +2724,7 @@ async function publishMonth(m) {
   if (state.view === "schedule" && s.mode === "month") renderMonth();
 }
 // the locked hour at the start of a dealer's row
-const rowTag = (id) => { const h = rowHour(id); return h ? `<i class="rowH" style="--c:${shiftColor(h)}" title="This row starts at ${h}:00. The hours are locked: drag the name onto another row to change them">${h}</i>` : ""; };
+const rowTag = (id) => { const h = rowHour(id); return h ? `<i class="rowH" style="--c:${shiftColor(h)}" title="This row starts at ${h}:00. Who is dragged onto it takes this hour; one day can have another hour">${h}</i>` : ""; };
 function renderMonth() {
   const s = schedOf(), d = s.data;
   const old = document.querySelector(".schedScroll"), left = old ? old.scrollLeft : null;
@@ -2702,7 +2739,7 @@ function renderMonth() {
     ${!d ? (s.err ? "" : `<div class="updated">Loading…</div>`) : `
     <div id="schReq">${requestsHtml()}</div>
     <section class="card">
-      <span class="hint paintHint">Tap a date to see who works, a box to change it. ${canMove ? "The dealers' hours are locked: drag a name onto another row and the two change places. " : ""}Drag a box onto a box to swap one day.</span>
+      <span class="hint paintHint">Tap a date to see who works, a box to change it. ${canMove ? "Drag a name onto another row and the two change places, the hours stay on the rows. " : ""}Drag a box onto a box to swap one day.</span>
       <div class="paintRow"><div class="paints">${[...SHIFT_HOURS.map(String), "X", ""].map((v) => `<button class="paint ${s.paint === v ? "on" : ""}" data-paint="${v}" style="--c:${v && v !== "X" ? shiftColor(v) : "#8d8a80"}">${v === "X" ? "Off" : v || "Clear"}</button>`).join("")}${d.mark ? `<span class="psep"></span>${Object.entries(MARKS).filter(([, x]) => x.away).map(([k, x]) => `<button class="paint ${s.paint === "m:" + k ? "on" : ""}" data-paint="m:${k}" style="--c:${x.c}">${x.name}</button>`).join("")}` : ""}</div>
         <div class="undoBox"><span id="schUndoText"></span><button class="btn" id="schUndo">↶ Undo</button></div></div>
       ${!d.people.length ? `<div class="empty">Nobody is on the schedule yet.</div>` : `
@@ -2733,7 +2770,7 @@ function renderMonth() {
   lightDay();
   if (table) {
     const cell = (e) => e.target.closest?.("[data-c]");
-    const putOne = (p, day) => { if (s.paint.startsWith("m:")) setMarks([{ p, day, mark: s.paint.slice(2), ot: 0 }]); else if (canPut(p, day, s.paint)) chooseShift([{ p, day, val: s.paint }]); else toast(`Locked: this row starts at ${rowHour(p)}:00. Drag the name onto a ${s.paint}:00 row`); };
+    const putOne = (p, day) => { if (s.paint.startsWith("m:")) setMarks([{ p, day, mark: s.paint.slice(2), ot: 0 }]); else chooseShift([{ p, day, val: s.paint }]); };
     // a quick hand jumps over boxes: the days between the last one and this one are painted too
     const put = (b) => {
       const [p, day] = b.dataset.c.split("|"), all = monthDays(), i = all.indexOf(day), j = s.dragging && s.lastPut?.p === p ? all.indexOf(s.lastPut.day) : i;
@@ -2822,7 +2859,7 @@ function savedSoon() {
   if (tot) tot.innerHTML = monthTotals(monthDays());
   if (sum) sum.innerHTML = markSummary(monthDays());
   document.querySelectorAll("[data-work]").forEach((el) => { const x = rowSums(el.dataset.work, monthDays()), h = document.querySelector(`[data-hol="${el.dataset.work}"]`); el.textContent = x.work || "–"; if (h) h.textContent = x.hol || ""; });
-  lightDay(); showPub();
+  lightDay(); showPub(); if (openReqs().length) showRequests();
   clearTimeout(s.timer); s.timer = setTimeout(flushShifts, 700);
 }
 function writeMark(p, day, mark, ot) {
@@ -2859,8 +2896,8 @@ async function flushShifts() {
   await s.saving; s.saving = null;
 }
 
-// ── the dealers' rows are locked (Leo, 27.12): 7, 17, 17, 18, 18, 18, 19, 19 in both groups. Another hour comes
-// only by dragging: the name (or one day) onto a row that starts then ──
+// ── the dealers' rows keep their hours (Leo, 27.12): 7, 17, 17, 18, 18, 18, 19, 19 in both groups. Who is dragged onto
+// a row takes its hours. One day can get any hour by a tap; it stays with the person and does not change the row ──
 const ROW_HOURS = [7, 17, 17, 18, 18, 18, 19, 19];
 const isHour = (v) => !!v && v !== "X";
 const satSun = (d) => [6, 0].includes(new Date(d + "T12:00").getDay());
@@ -2874,14 +2911,6 @@ function rowHour(id) {
   const top = Math.max(...n.values()), best = [...n.keys()].filter((v) => n.get(v) === top);
   return best.includes(plan) ? plan : best[0];
 }
-// the hours a dealer's day can get by a tap: the row's own, 16:00 on Saturday and Sunday where the row is 17 or 18
-// (as in the sheet), and what the day has or had. null = not locked
-function rowHours(id, day) {
-  const h = rowHour(id); if (!h) return null;
-  const c = cellOf(id, day);
-  return [...new Set([...(satSun(day) && ["17", "18"].includes(h) ? ["16"] : []), h, c?.v, c?.o].filter(isHour))].sort((a, b) => a - b);
-}
-const canPut = (id, day, val) => !isHour(val) || !rowHours(id, day) || rowHours(id, day).includes(val);
 const canDrag = () => matchMedia("(any-pointer: fine)").matches; // no mouse, no dragging: a phone keeps "Swap with"
 
 // ── one shift: change it, or swap it with someone ──
@@ -2918,14 +2947,13 @@ function schedModalHtml() {
   if (m.back && !backs.includes(m.back)) m.back = "";
   const first = (n) => esc(n.split(" ")[0]);
   const line = (d) => `${shortDay(d)}: ${first(me.name)} ${valText(cellOf(m.p, d)?.v)} → <b>${valText(cellOf(other.id, d)?.v)}</b>, ${first(other.name)} ${valText(cellOf(other.id, d)?.v)} → <b>${valText(cellOf(m.p, d)?.v)}</b>`;
-  // an extra day may start at any hour; otherwise a dealer keeps the hour of the row
-  const lock = m.over ? null : rowHours(m.p, m.day);
+  const row = rowHour(m.p), hours = [...new Set([...SHIFT_HOURS.map(String), row, v].filter(isHour))].sort((a, b) => a - b);
   return `<div class="overlay"><div class="modal">
     <div class="mhead"><div><div class="mtitle">${esc(me.name)}</div><div class="hint">${esc(longDay(m.day))} · ${v ? (v === "X" ? "off" : `from ${v}:00`) : "not planned"}${now?.o != null ? ` · was ${valText(now.o)}` : ""}${mk?.m ? ` · <b style="color:${MARKS[mk.m].c}">${MARKS[mk.m].name}</b>` : ""}${mk?.ot ? ` · <b style="color:${OT_COLOR}">${mk.ot} h overtime</b>` : ""}</div></div><button class="mclose" id="smClose">×</button></div>
     <div class="slab">${m.over ? `${MARKS[m.over].name}: from what hour?` : "Change the shift"}</div>
-    <div class="paints">${[...new Set([...(lock || SHIFT_HOURS.map(String)), ...(v && v !== "X" ? [v] : []), "X", ""])].map((x) => `<button class="paint ${x === v ? "on" : ""}" data-val="${x}" style="--c:${x && x !== "X" ? shiftColor(x) : "#8d8a80"}">${x === "X" ? "Off" : x || "Clear"}</button>`).join("")}
-      ${lock ? "" : `<select id="smHour" title="Another hour"><option value="">other hour…</option>${Array.from({ length: 24 }, (_, h) => h).filter((h) => !SHIFT_HOURS.includes(h)).map((h) => `<option value="${h}">${h}:00</option>`).join("")}</select>`}</div>
-    ${lock ? `<div class="hint">This row is locked at ${rowHour(m.p)}:00. For another hour ${canDrag() ? "drag the name (the whole month) or this one day onto a row that starts then" : "swap with someone below"}.</div>` : ""}
+    <div class="paints">${[...hours, "X", ""].map((x) => `<button class="paint ${x === v ? "on" : ""}" data-val="${x}" style="--c:${x && x !== "X" ? shiftColor(x) : "#8d8a80"}">${x === "X" ? "Off" : x || "Clear"}</button>`).join("")}
+      <select id="smHour" title="Another hour"><option value="">other hour…</option>${Array.from({ length: 24 }, (_, h) => h).filter((h) => !hours.includes(String(h))).map((h) => `<option value="${h}">${h}:00</option>`).join("")}</select></div>
+    ${row ? `<div class="hint">Only for this day. The row stays at ${row}:00.</div>` : ""}
     ${s.data.mark ? `<div class="slab">Mark the day</div>
     <div class="paints">${Object.entries(MARKS).map(([k, x]) => `<button class="paint ${mk?.m === k || m.over === k ? "on" : ""}" data-mark="${k}" style="--c:${x.c}">${x.name}</button>`).join("")}
       <select id="smOt" class="${mk?.ot ? "set" : ""}" ${atWork ? "" : "disabled"} title="${atWork ? "Hours after the end of the shift" : "Overtime needs a shift on this day"}"><option value="0">${mk?.ot ? "no overtime" : "Overtime…"}</option>${Array.from({ length: 24 }, (_, i) => (i + 1) / 2).map((h) => `<option value="${h}" ${mk?.ot === h ? "selected" : ""}>Overtime ${h} h</option>`).join("")}</select></div>
