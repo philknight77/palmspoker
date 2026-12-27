@@ -2549,7 +2549,7 @@ function dropDay(a, b) {
   const s = schedOf(), [p1, d1] = a.split("|"), [p2, d2] = b.split("|"), v1 = cellOf(p1, d1)?.v || "", v2 = cellOf(p2, d2)?.v || "";
   if (v1 === v2) return toast("These two are the same");
   const name = (id) => s.data.people.find((p) => p.id === id).name;
-  act(p1 === p2 ? `${name(p1)}: ${shortDay(d1)} and ${shortDay(d2)}` : `${name(p1)} and ${name(p2)}, ${shortDay(d1)}`, () => swapShifts([{ p: p1, day: d1, val: v2 }, { p: p2, day: d2, val: v1 }]));
+  schedAct(p1 === p2 ? `${name(p1)}: ${shortDay(d1)} and ${shortDay(d2)}` : `${name(p1)} and ${name(p2)}, ${shortDay(d1)}`, () => swapShifts([{ p: p1, day: d1, val: v2 }, { p: p2, day: d2, val: v1 }]));
   renderMonth();
 }
 // one name on another: the hours stay on the row and the two people change places. What was changed for a person
@@ -2797,7 +2797,7 @@ function renderMonth() {
     table.onpointerover = (e) => { const b = cell(e); if (s.dragging && !(e.buttons & 1)) { s.dragging = false; endRec(); } if (s.dragging && s.paint != null && b) put(b); };
     table.onclick = (e) => {
       const b = cell(e); if (!b) return;
-      if (s.paint != null) return act(paintText, () => put(b));
+      if (s.paint != null) return schedAct(paintText, () => put(b));
       const [p, day] = b.dataset.c.split("|"); s.modal = { kind: "shift", p, day, other: "", back: "" }; renderMonth();
     };
   }
@@ -2827,7 +2827,7 @@ function endRec(text) {
   const s = schedOf(), cells = [...(s.rec?.values() || [])]; s.rec = null;
   if (cells.length) addUndo({ text: text || s.recText, back: () => { setShifts(cells); if (s.data.mark) setMarks(cells); } });
 }
-function act(text, fn) { schedOf().rec = new Map(); fn(); endRec(text); }
+function schedAct(text, fn) { schedOf().rec = new Map(); fn(); endRec(text); }
 window.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || state.view !== "schedule" || schedOf().mode !== "month" || schedOf().modal || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
   e.preventDefault(); undoLast();
@@ -3019,13 +3019,13 @@ function bindSchedModal() {
   const who = s.data.people.find((p) => p.id === m.p).name, note = (x) => `${who}, ${shortDay(m.day)}: ${x}`;
   const set = (val) => {
     s.modal = null;
-    act(note(valText(val)), () => {
+    schedAct(note(valText(val)), () => {
       chooseShift([{ p: m.p, day: m.day, val }]);
       if (m.over && val && val !== "X") setMarks([{ p: m.p, day: m.day, mark: m.over, ot: markOf(m.p, m.day)?.ot || 0 }]);
     });
     renderMonth();
   };
-  const mark = (k, ot, text) => { s.modal = null; act(note(text), () => setMarks([{ p: m.p, day: m.day, mark: k, ot }])); renderMonth(); };
+  const mark = (k, ot, text) => { s.modal = null; schedAct(note(text), () => setMarks([{ p: m.p, day: m.day, mark: k, ot }])); renderMonth(); };
   document.querySelectorAll("[data-mark]").forEach((b) => (b.onclick = () => {
     const k = b.dataset.mark, was = markOf(m.p, m.day), v = cellOf(m.p, m.day)?.v;
     // an extra day needs the hour it starts, when there is no shift yet
@@ -3038,7 +3038,7 @@ function bindSchedModal() {
   if (by("smHour")) by("smHour").onchange = (e) => e.target.value && set(e.target.value);
   if (by("smOther")) by("smOther").onchange = (e) => { m.other = e.target.value; m.back = ""; renderMonth(); };
   if (by("smBack")) by("smBack").onchange = (e) => { m.back = e.target.value; renderMonth(); };
-  if (by("smSwap")) by("smSwap").onclick = () => { const cells = swapCells(m); s.modal = null; act(`${who} and ${s.data.people.find((p) => p.id === m.other).name}, ${shortDay(m.day)}`, () => swapShifts(cells)); renderMonth(); };
+  if (by("smSwap")) by("smSwap").onclick = () => { const cells = swapCells(m); s.modal = null; schedAct(`${who} and ${s.data.people.find((p) => p.id === m.other).name}, ${shortDay(m.day)}`, () => swapShifts(cells)); renderMonth(); };
 }
 
 // ── the rota ──
