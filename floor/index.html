@@ -3277,11 +3277,13 @@ async function setCame(r, p, at) {
 }
 // the shifts begin while the page stands open: who has started lights up
 // and a table that opens or closes comes in or goes out by itself
+// the tables and what is played there: also a game that changes is shown by itself
+const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}`).join("|");
 async function rotaTick() {
   const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
   if (r.day === rotaToday()) { try { await loadTables(); } catch {} if (!idle()) return; }
-  if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== rotaTables(r).join()) renderRota();
+  if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r)) renderRota();
 }
 setInterval(rotaTick, 15000);
 // 20 or 30 minutes: the columns ahead are cut again, from a full hour; what was played stays.
@@ -3405,7 +3407,7 @@ function renderRota() {
   const s = schedOf(), r = s.rota, now = Date.now(); r.seen = Math.floor(now / 600000);
   const old = document.querySelector(".schedScroll"), left = old ? old.scrollLeft : null;
   rotaHours(r);
-  const dealers = rotaDealers(r), tables = rotaTables(r), bad = rotaClashes(r), can = canDeal(r); r.shown = tables.join();
+  const dealers = rotaDealers(r), tables = rotaTables(r), bad = rotaClashes(r), can = canDeal(r); r.shown = tablesShown(r);
   // closed meanwhile (or never opened), and still written for the next changes
   const shut = r.day !== rotaToday() ? [] : [...new Set([...r.cells].filter(([k, t]) => typeof t === "number" && !tables.includes(t) && !r.off.has(t) && r.cols[Number(k.split("|")[1])].a > now).map(([, t]) => t))].sort((a, b) => a - b);
   // only where the rota is written: an empty hour is not a mistake
