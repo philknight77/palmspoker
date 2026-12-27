@@ -614,6 +614,8 @@
   .sched.rota.lit tr.rests > th:first-child, .sched.rota.lit tr.rests .pname2 { color: #b4bbea; font-weight: 400; }
   .sched.rota.lit tr.works > td.lday .rc { background: var(--goldGrad); color: var(--ink); opacity: 1; box-shadow: 0 0 14px rgba(233,199,118,.45); }
   .sched.rota.lit tr.rests > td.lday .rc { opacity: 1; color: #c9cff5; } .sched.rota.lit thead th.lday { opacity: 1; }
+  .rc.end { color: #e9c776; font: 700 12px Inter, sans-serif; letter-spacing: .06em; border-color: rgba(233,199,118,.35); } .rc .endTag { position: absolute; right: 3px; bottom: 1px; font: 700 9px Inter, sans-serif; letter-spacing: .04em; color: #ffce5c; } .sched.rota.lit tr.works > td.lday .endTag { color: #5a3a00; }
+  .rc .dcTag { position: absolute; top: 1px; right: 3px; font: 700 9px Inter, sans-serif; color: #ffce5c; } .sched.rota.lit tr.works > td.lday .dcTag { color: #5a3a00; }
   .hourPick { display: flex; flex-wrap: wrap; gap: 8px; }
   .hourPick .btn { min-width: 68px; }
   .sched.rota .rname small.wasLate, .sched.rota .rname.later small.wasLate { color: #ff8a5c; } .sched.rota .rname small.wasEarly, .sched.rota .rname.later small.wasEarly { color: #7fd6cf; }
@@ -3340,7 +3342,7 @@ async function loadRota(r, wanted = () => true) {
     r.people = d.people; r.owner = d.owner;
     r.shift = new Map(d.shifts.map((x) => [x.p, x.v])); r.mark = new Map((d.marks || []).map((x) => [x.p, x]));
     r.came = d.came ? new Map(d.came.map((x) => [x.p, x.at])) : null; // null = an older server
-    r.owed = d.owed || {}; r.auto = d.auto ? new Map(d.auto.map((x) => [`${x.p}|${x.src}`, x])) : null; // left early, stayed or came earlier with the hours counted
+    r.since = d.since || null; r.owed = d.owed || {}; r.auto = d.auto ? new Map(d.auto.map((x) => [`${x.p}|${x.src}`, x])) : null; // left early, stayed or came earlier with the hours counted
     r.rev = d.rota?.rev || 0; r.at = d.rota?.confirmed_at || null; r.notes = d.rota?.notes || {};
     r.cols = (d.rota?.cols || []).map((c) => ({ a: +new Date(c.a), z: +new Date(c.z) }));
     if (r.cols.length) { const l = r.cols[r.cols.length - 1]; r.every = l.z - l.a <= 20 * 60000 ? 20 : 30; } // as it was confirmed
@@ -3447,8 +3449,8 @@ function whoHtml(r, d) {
   const head = `<div class="mhead"><div><div class="mtitle">${esc(d.name)}</div><div class="hint">${d.h == null ? "added, without a shift" : `on shift ${hm(d.plan)}–${hm(d.end)}`} · ${esc(shortDay(r.day))}${owed < 0 ? ` · owes ${hoursN(-owed)}` : owed > 0 ? ` · ${hoursN(owed)} extra` : ""}</div></div><button class="mclose" id="rwClose">×</button></div>`;
   const q = r.back;
   if (q) return `<div class="overlay"><div class="modal">${head}
-    <div>${q.kind === "came" ? `Came ${hoursN(q.h)} earlier, at ${hm(q.at)}.` : `Stayed ${hoursN(q.h)} longer, until ${hm(q.at)}.`} ${esc(d.name)} owes ${hoursN(q.owes)}. Does this give ${q.h === 1 ? "one" : "them"} back?</div>
-    <div class="row"><button class="btn gold" data-gives="1">Yes, gives back ${q.h} h</button><button class="btn" data-gives="0">${q.kind === "came" ? "No, only came earlier" : "No, overtime"}</button></div></div></div>`;
+    <div>${q.kind === "came" ? `Came ${hoursN(q.h)} earlier, at ${hm(q.at)}.` : `${q.at > Date.now() ? "Stays" : "Stayed"} ${hoursN(q.h)} after the shift, until ${hm(q.at)}.`} ${q.owes > 0 ? `${esc(d.name)} owes ${hoursN(q.owes)}.` : q.kind === "left" ? "Owes no hours now." : ""}</div>
+    <div class="row">${q.kind === "came" ? `<button class="btn gold" data-gives="1">Gives back ${q.h} h</button><button class="btn" data-gives="0">No, only came earlier</button>` : `<button class="btn ${q.owes > 0 ? "" : "gold"}" data-gives="0">Overtime ${q.h} h</button><button class="btn ${q.owes > 0 ? "gold" : ""}" data-gives="1">Gives back ${q.h} h</button>`}</div></div></div>`;
   // the day of the rota starts at 07:00: who starts then can only be late. Who has no shift cannot be late
   const early = halfHours(rotaAt(r.day, "07:00"), d.h == null ? rotaEnd(r.day) : d.plan).map(hm), set = d.came || d.late, to = d.h == null ? 0 : d.to;
   return `<div class="overlay"><div class="modal">${head}
@@ -3629,6 +3631,27 @@ function rotaTips(r, dealers, tables, shut) {
   }
   return tips;
 }
+// END (Leo, 27.12) stands in the last box of everyone's shift; an empty box after it asks: overtime, or hours given back
+const endBox = (r, d) => (d.away || d.h == null ? -1 : r.cols.findLastIndex((c) => c.a < d.to && c.a >= d.from));
+const afterEnd = (r, d, i) => !!r.auto && !d.away && d.h != null && r.cells.get(`${d.id}|${i}`) == null && r.cols[i].a >= d.to;
+function tapBox(r, k, dealers) {
+  const [p, i] = k.split("|"), d = dealers.find((x) => x.id === p);
+  if (!d || !afterEnd(r, d, Number(i))) { r.pick = k; return renderRota(); }
+  // until the end of that box, in half hours. Before the planned end (went home early) the whole window opens
+  const at = d.end + Math.ceil((r.cols[i].z - d.end) / (HOUR / 2)) * (HOUR / 2), h = (at - d.end) / HOUR;
+  r.who = p; r.whoEnd = true;
+  r.back = h > 0 ? { kind: "left", at, v: at, h, owes: -((r.owed?.[p] || 0) - (r.auto.get(`${p}|left`)?.h || 0)), box: k } : null;
+  renderRota();
+}
+// the turns that open a table (Leo, 27.12): nobody deals there in the turn before, and it has not been running for more than half
+// an hour. That dealer goes to the DC first. The same rule as markFirst on the server
+function rotaFirst(r) {
+  const out = new Set(), at = new Set([...r.cells].filter(([, t]) => typeof t === "number").map(([k, t]) => `${k.split("|")[1]}|${t}`)); if (!r.since) return out;
+  // closed since: when it opens again it is an opening
+  if (r.day === rotaToday()) { const open = openNow(); for (const n of Object.keys(r.since)) if (!open.includes(Number(n))) delete r.since[n]; }
+  for (const [k, t] of r.cells) { const i = Number(k.split("|")[1]); if (typeof t === "number" && !at.has(`${i - 1}|${t}`) && !(r.day === rotaToday() && r.since[t] < r.cols[i].a - HOUR / 2)) out.add(k); }
+  return out;
+}
 function rotaClashes(r) {
   const seen = new Map(), bad = new Set();
   for (const [k, t] of r.cells) if (typeof t === "number") { const q = `${k.split("|")[1]}|${t}`; if (seen.has(q)) { bad.add(k); bad.add(seen.get(q)); } else seen.set(q, k); }
@@ -3638,7 +3661,7 @@ function renderRota() {
   const s = schedOf(), r = s.rota, now = Date.now(); r.seen = Math.floor(now / 600000);
   const old = document.querySelector(".schedScroll"), left = old ? old.scrollLeft : null;
   rotaHours(r);
-  const dealers = rotaDealers(r), tables = rotaTables(r), bad = rotaClashes(r), can = canDeal(r); r.shown = tablesShown(r);
+  const dealers = rotaDealers(r), tables = rotaTables(r), bad = rotaClashes(r), first = rotaFirst(r), can = canDeal(r); r.shown = tablesShown(r);
   // closed meanwhile (or never opened), and still written for the next changes
   const shut = r.day !== rotaToday() ? [] : [...new Set([...r.cells].filter(([k, t]) => typeof t === "number" && !tables.includes(t) && !r.off.has(t) && r.cols[Number(k.split("|")[1])].a > now).map(([, t]) => t))].sort((a, b) => a - b);
   // only where the rota is written: an empty hour is not a mistake
@@ -3667,13 +3690,13 @@ function renderRota() {
       ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : `<div class="hint">${r.day === rotaToday() ? "No table is open now. " : ""}Tap a number to write a table that is still closed.</div>`}
     </section>
     <section class="card" style="margin-top:16px">
-      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change. Tap an hour to see who deals then</span></div>
+      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change. Tap an hour to see who deals then${first.size ? ". DC = the table opens, the dealer goes to the dealer coordinator first" : ""}</span></div>
       ${away.length ? `<div class="hint awayNote">Not coming: ${away.map((p) => `${esc(p.name)} <b style="color:${MARKS[r.mark.get(p.id).m].c}">${MARKS[r.mark.get(p.id).m].name}</b>`).join(", ")}</div>` : ""}
       ${tips.map((x, k) => `<div class="tip ${x.bad ? "bad" : ""}"><span>${x.html}</span>${x.btn ? `<button class="btn" data-tip="${k}">${x.btn}</button>` : ""}</div>`).join("")}
       ${!dealers.length ? `<div class="empty">No dealer has a shift on this day. Plan the month first, or add someone below.</div>` : ""}
       ${dealers.length && r.cols.length ? `<div class="schedScroll"><table class="sched rota">
         <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}"><button class="dayBtn" data-hour="${c.a}" title="Show who deals at ${hm(c.a)}">${hm(c.a)}</button></th>`).join("")}</tr></thead>
-        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}" data-row="${d.id}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier, late, left early or stayed">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${whoNote(r, d)}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from; if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
+        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}" data-row="${d.id}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier, late, left early or stayed">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${whoNote(r, d)}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from, last = i === endBox(r, d), after = afterEnd(r, d, i); if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${last && t == null ? "end" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? (after ? " · after the shift: tap for overtime or to give hours back" : " · not on shift") : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}${first.has(`${d.id}|${i}`) ? " · the table opens: to the dealer coordinator (DC) first" : ""}">${t === "B" ? "break" : t ? `T${t}` : last ? "END" : ""}${last && t != null ? `<i class="endTag">END</i>` : ""}${first.has(`${d.id}|${i}`) ? `<i class="dcTag">DC</i>` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
         ${uncovered.some((x) => x.length) ? `<tbody><tr class="tot miss"><th>No dealer at</th>${uncovered.map((x) => `<td>${x.map((t) => "T" + t).join(" ")}</td>`).join("")}</tr></tbody>` : ""}
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       ${free.length ? `<div class="row" style="margin-top:12px"><select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>` : ""}
@@ -3699,7 +3722,7 @@ function renderRota() {
     by("rwClose").onclick = shut;
     document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); };
     document.querySelectorAll("[data-whoend]").forEach((b) => (b.onclick = () => { r.whoEnd = !!b.dataset.whoend; renderRota(); }));
-    const save = (fn, v, gives) => { r.who = r.back = null; document.querySelectorAll(all).forEach((x) => (x.disabled = true)); fn(r, who.id, v, { gives }); };
+    const save = (fn, v, gives) => { r.who = r.back = null; document.querySelectorAll(all).forEach((x) => (x.disabled = true)); return fn(r, who.id, v, { gives }); };
     // hours more than the shift from someone who owes: are they given back?
     const ask = (kind, at, v, h) => { const owes = -((r.owed?.[who.id] || 0) - (r.auto?.get(`${who.id}|${kind}`)?.h || 0)); if (!r.auto || !(owes > 0)) return false; r.back = { kind, at, v, h, owes }; renderRota(); return true; };
     document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => { const v = b.dataset.came, at = v && v !== "late" ? rotaAt(r.day, v) : 0;
@@ -3708,11 +3731,11 @@ function renderRota() {
     document.querySelectorAll("[data-left]").forEach((b) => (b.onclick = () => { const v = b.dataset.left ? Number(b.dataset.left) : null;
       if (v > who.end && ask("left", v, v, (v - who.end) / HOUR)) return;
       if ((v ?? who.end) === who.to) return shut(); save(setLeft, v); }));
-    document.querySelectorAll("[data-gives]").forEach((b) => (b.onclick = () => { const q = r.back; save(q.kind === "came" ? setCame : setLeft, q.v, b.dataset.gives === "1"); }));
+    document.querySelectorAll("[data-gives]").forEach((b) => (b.onclick = () => { const q = r.back; save(q.kind === "came" ? setCame : setLeft, q.v, b.dataset.gives === "1").then((ok) => { if (ok && q.box && s.rota === r && state.view === "schedule" && s.mode === "rota" && !r.pick && !r.ask && !r.who) { r.pick = q.box; renderRota(); } }); }));
   }
   document.querySelectorAll("[data-hour]").forEach((b) => (b.onclick = () => { const a = Number(b.dataset.hour); r.light = r.light === a ? null : a; lightHour(r); }));
   lightHour(r);
-  document.querySelectorAll("[data-rc]").forEach((b) => (b.onclick = () => { r.pick = b.dataset.rc; renderRota(); }));
+  document.querySelectorAll("[data-rc]").forEach((b) => (b.onclick = () => tapBox(r, b.dataset.rc, dealers)));
   if (r.ask) {
     const n = r.ask, shut = () => { r.ask = null; renderRota(); };
     const put = (game) => { keepRota(r, game == null ? `T${n} out` : `T${n} ${game || "not known yet"}`); game == null ? (r.hand.delete(n), delete r.notes[n]) : (r.hand.add(n), (r.notes[n] = game)); saveHand(r); if (r.cells.size) { r.sent = null; saveDraft(r); } shut(); };
