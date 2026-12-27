@@ -2418,6 +2418,7 @@ async function loadMonth() {
     const d = await floor("POST", { action: "sched-month", venueId: state.venue, from: want, to: ymd(t) });
     if (ymd(periodRange("month", schedOf().anchor)[0]) !== want) return; // another month was asked for meanwhile
     s.data = { ...d, cell: new Map(d.shifts.map((x) => [`${x.p}|${x.d}`, x])), mark: d.marks ? new Map(d.marks.map((x) => [`${x.p}|${x.d}`, x])) : null };
+    byHours(s.data);
     s.data.from = want; s.err = "";
     if (openReqs().length) loadReqDays(); // the days outside this month
   } catch (e) { s.data = null; s.err = e.message || String(e); }
@@ -2921,6 +2922,13 @@ function rowHour(id) {
   const n = new Map(); for (const v of list) n.set(v, (n.get(v) || 0) + 1);
   const top = Math.max(...n.values()), best = [...n.keys()].filter((v) => n.get(v) === top);
   return best.includes(plan) ? plan : best[0];
+}
+// The order of the names is one for all months, the hours are each month's own: people who changed places in December stood
+// mixed up in January. So in a month the dealers stand by their hours there. Done when it is loaded, not while it is being written
+function byHours(d) {
+  const at = new Map(d.people.map((p, i) => [p.id, [Number(rowHour(p.id)) || 99, i]])), dealer = (p) => p.role === "dealer", key = (p) => p.crew || 1;
+  const list = d.people.filter(dealer).sort((a, b) => key(a) - key(b) || at.get(a.id)[0] - at.get(b.id)[0] || at.get(a.id)[1] - at.get(b.id)[1]);
+  d.people = [...d.people.filter((p) => !dealer(p)), ...list];
 }
 const canDrag = () => matchMedia("(any-pointer: fine)").matches; // no mouse, no dragging: a phone keeps "Swap with"
 
