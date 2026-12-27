@@ -609,6 +609,10 @@
   .tip { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,154,92,.35); background: rgba(255,154,92,.08); color: #ffc9a3; font-size: 13px; line-height: 1.5; }
   .tip b { color: #ffe3cf; } .tip .btn { flex: none; } .tip.bad { border-color: rgba(255,110,100,.4); background: rgba(255,90,80,.09); color: #ffb9b2; }
   .rotaTip { position: fixed; left: 50%; bottom: 74px; transform: translateX(-50%); width: min(680px, calc(100% - 32px)); display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid #ff9a5c; background: #1d1511; color: #ffd9c0; font-size: 14px; line-height: 1.5; z-index: 58; box-shadow: 0 12px 40px rgba(0,0,0,.6); } .rotaTip > div { flex: 1; } .rotaTip b { color: #fff; } .rotaTip .btn { flex: none; }
+  .hourPick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hourPick .btn { min-width: 68px; }
+  .rname small.wasLate { color: #ff8a5c; } .rname small.wasEarly { color: #7fd6cf; }
+  .expRow { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
   .deals { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 4px 0; }
   .rname em { display: block; font: 400 11px Inter, sans-serif; color: var(--sec); }
   .rc.cannot { outline: 2px solid #ff6e64; outline-offset: -2px; }
@@ -621,7 +625,6 @@
   .rc.out { background: repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 4px, transparent 4px 9px); opacity: .55; }
   .rc.lock, .rc.lock:hover { background: #07070c; border-color: transparent; opacity: .5; cursor: not-allowed; }
   .rname { display: flex; align-items: center; justify-content: space-between; gap: 4px 14px; } .rname.later > span { opacity: .55; } .sched.rota .rname.later small { color: var(--text); }
-  .came { width: 118px; flex: none; height: 26px; padding: 0 4px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); color: var(--sec); font: 500 12px Inter, sans-serif; cursor: pointer; } .came.on { color: var(--gold); border-color: var(--gold); } .came.late { color: #ff8a1f; border-color: #ff8a1f; }
   .dchart.half { overflow-x: auto; } .dchart.half .dbar { flex: 1 0 34px; }
   .sched.rota thead th.hour { color: var(--text); }
   .sched.rota td.hour { box-shadow: -2px 0 0 rgba(233,199,118,.22); }
@@ -643,7 +646,7 @@
     .nav::-webkit-scrollbar { display: none; }
     .pill { flex: none; }
     .sched tr > th:first-child, .sched:not(.rota) tr > th:first-child { min-width: 128px; max-width: 128px; white-space: normal; font-size: 12px; line-height: 1.2; padding-right: 6px; }
-    .rname { flex-wrap: wrap; } .came { width: 112px; }
+    .rname { flex-wrap: wrap; }
     .statsHead .rstat { margin-left: 0 !important; }
   }
 </style>
@@ -2478,26 +2481,149 @@ function rowSums(p, days) {
 }
 const sumCells = (p, days) => { const x = rowSums(p, days); return `<td class="dsum" data-work="${p}">${x.work || "–"}</td>${schedOf().data.mark ? `<td class="dsum hol" data-hol="${p}">${x.hol || ""}</td>` : ""}`; };
 const endCols = () => (schedOf().data.hours ? 1 : 0) + 1 + (schedOf().data.mark ? 1 : 0);
-function monthTotals(days) {
+// how many dealers on each day: from every hour, at night, in all
+function totalRows(days) {
   const dealers = schedOf().data.people.filter((p) => p.role === "dealer");
   const hours = [...new Set([...schedOf().data.cell.values()].filter((c) => c.v !== "X" && dealers.some((p) => p.id === c.p)).map((c) => Number(c.v)))].sort((a, b) => a - b);
   const count = (d, f) => dealers.filter((p) => { const v = cellOf(p.id, d)?.v; return v && v !== "X" && !isAway(markOf(p.id, d)) && f(Number(v)); }).length;
-  return [...hours.map((h) => [`From ${h}:00`, (h2) => h2 === h, ""]), ["Night shift", (h) => h !== 7, "sum"], ["All dealers", () => true, "sum"]]
-    .map(([l, f, cls]) => `<tr class="tot ${cls}"><th>${l}</th>${days.map((d) => { const n = count(d, f); return `<td class="${n ? "" : "zero"} ${isWeekend(d) ? "we" : ""}">${n || "–"}</td>`; }).join("")}<td colspan="${endCols()}"></td></tr>`).join("");
+  return [...hours.map((h) => [`From ${h}:00`, (h2) => h2 === h, ""]), ["Night shift", (h) => h !== 7, "sum"], ["All dealers", () => true, "sum"]].map(([label, f, cls]) => ({ label, cls, vals: days.map((d) => count(d, f)) }));
+}
+const monthTotals = (days) => totalRows(days).map((t) => `<tr class="tot ${t.cls}"><th>${t.label}</th>${t.vals.map((n, i) => `<td class="${n ? "" : "zero"} ${isWeekend(days[i]) ? "we" : ""}">${n || "–"}</td>`).join("")}<td colspan="${endCols()}"></td></tr>`).join("");
+// what someone had in the month
+function markSums(p, days) {
+  const x = { overday: 0, overday6: 0, ot: 0, late: (schedOf().data.late || []).filter((l) => l.p === p && days.includes(l.d)).length, sick: 0, noshow: 0, holiday: 0 };
+  for (const day of days) { const k = markOf(p, day); if (k?.m && (k.m !== "holiday" || holidayCounts(day))) x[k.m]++; if (k?.ot) x.ot += k.ot; }
+  return x;
 }
 // who had what this month
 function markSummary(days) {
   const d = schedOf().data, late = d.late || []; if (!d.mark?.size && !late.length) return "";
-  const rows = d.people.map((p) => {
-    const x = { overday: 0, overday6: 0, ot: 0, late: late.filter((l) => l.p === p.id && days.includes(l.d)).length, sick: 0, noshow: 0, holiday: 0 };
-    for (const day of days) { const k = markOf(p.id, day); if (k?.m && (k.m !== "holiday" || holidayCounts(day))) x[k.m]++; if (k?.ot) x.ot += k.ot; }
-    return { p, x };
-  }).filter((r) => Object.values(r.x).some(Boolean));
+  const rows = d.people.map((p) => ({ p, x: markSums(p.id, days) })).filter((r) => Object.values(r.x).some(Boolean));
   if (!rows.length) return "";
   const cols = [["overday", "Overday 12 h", MARKS.overday.c, ""], ["overday6", "Overday 6 h", MARKS.overday6.c, ""], ["ot", "Overtime", OT_COLOR, " h"], ["late", "Late", "#ff8a1f", ""], ["sick", "Sick", MARKS.sick.c, ""], ["noshow", "No show", MARKS.noshow.c, ""], ["holiday", "Holiday", MARKS.holiday.c, ""]];
   return `<section class="card" style="margin-top:16px"><div class="cardHead"><h3>This month</h3><span>days, hours of overtime and times late; holiday without Saturday and Sunday</span></div>
     <div class="markWrap"><table class="markSum"><thead><tr><th></th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead>
     <tbody>${rows.map(({ p, x }) => `<tr><th>${esc(p.name)}</th>${cols.map(([k, , c, u]) => `<td${x[k] ? ` style="color:${c}"` : ""}>${x[k] ? x[k] + u : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table></div></section>`;
+}
+// ── Export (Leo, 27.12): the month as an Excel table or a PDF, made here in the browser and saved on this computer.
+// Light colours, for paper. The numbers of each person (hours owed, late, sick) only in Excel, on a second sheet ──
+const EXP = { ink: "#1d1a12", soft: "#8b8574", line: "#cfc8b4", head: "#1c1a2b", gold: "#e9c776", group: "#e6d3a0", bandA: "#fbf6e6", bandB: "#ffffff", week: "#dcefec", tot: "#f1ece0" };
+function exportModel() {
+  const d = schedOf().data, days = monthDays(), rows = [];
+  const cell = (p, x, band) => {
+    const v = cellOf(p, x)?.v || "", k = markOf(p, x), mk = MARKS[k?.m], bg = isWeekend(x) ? EXP.week : band, more = [k?.m === "overday6" ? "6h" : "", k?.ot ? `+${k.ot}` : ""].filter(Boolean).join(" ");
+    if (mk?.away) return { t: mk.short, bg: mk.c, ink: mk.ink ? "#ffffff" : EXP.ink, b: true };
+    if (!v || v === "X") return { t: v, bg, ink: EXP.soft };
+    return { t: more ? `${v} ${more}` : Number(v), bg: mk ? mk.c : shiftColor(v), ink: mk?.ink ? "#ffffff" : EXP.ink, b: true };
+  };
+  for (const g of schedGroups().filter((x) => x.people.length)) {
+    rows.push({ kind: "group", name: g.label });
+    g.people.forEach((p, n) => { const band = n % 2 ? EXP.bandB : EXP.bandA, x = rowSums(p.id, days); rows.push({ kind: "person", id: p.id, name: p.name, bg: band, cells: days.map((q) => cell(p.id, q, band)), end: [x.work, ...(d.mark ? [x.hol] : [])] }); });
+  }
+  for (const t of totalRows(days)) rows.push({ kind: "total", name: t.label, bg: EXP.tot, b: !!t.cls, cells: t.vals.map((n) => ({ t: n || "", bg: EXP.tot, ink: EXP.ink, b: !!t.cls })), end: ["", ...(d.mark ? [""] : [])] });
+  return { title: periodLabel("month", schedOf().anchor), days, rows, ends: ["Work", ...(d.mark ? ["Hol."] : [])] };
+}
+const dayHead = (x) => new Date(x + "T12:00").toLocaleDateString("en-GB", { weekday: "short" }).slice(0, 2);
+const expNote = () => `The hour is the start of the shift${schedOf().data.mark ? ", X = off, NS = no show / no call, Hol = holiday, +2 = hours of overtime, pink = overday 12 h, light blue 6h = overday 6 h" : ", X = off"}`;
+// a zip without compression: that is all an .xlsx needs
+function zipFiles(files) {
+  const enc = new TextEncoder(), table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const le = (n, size) => Array.from({ length: size }, (_, i) => (n >>> (8 * i)) & 255), out = [], dir = []; let at = 0, len = 0;
+  for (const [name, text] of files) {
+    const n = enc.encode(name), b = enc.encode(text), info = [...le(20, 2), ...le(0x800, 2), 0, 0, 0, 0, ...le(0x21, 2), ...le(crc(b), 4), ...le(b.length, 4), ...le(b.length, 4), ...le(n.length, 2), 0, 0];
+    const head = new Uint8Array([0x50, 0x4b, 3, 4, ...info, ...n]);
+    out.push(head, b);
+    const c = new Uint8Array([0x50, 0x4b, 1, 2, ...le(20, 2), ...info, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ...le(at, 4), ...n]);
+    dir.push(c); len += c.length; at += head.length + b.length;
+  }
+  return new Blob([...out, ...dir, new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...le(files.length, 2), ...le(files.length, 2), ...le(len, 4), ...le(at, 4), 0, 0])], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+function monthXlsx() {
+  const m = exportModel(), d = schedOf().data, x = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const fonts = ['<font><sz val="11"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+  const add = (list, item) => { const i = list.indexOf(item); return i < 0 ? list.push(item) - 1 : i; }, rgb = (c) => "FF" + c.slice(1).toUpperCase();
+  const style = ({ bg, ink = EXP.ink, b, size = 11, left, line = true }) => {
+    const f = add(fonts, `<font>${b ? "<b/>" : ""}<sz val="${size}"/><color rgb="${rgb(ink)}"/><name val="Calibri"/></font>`), l = bg ? add(fills, `<fill><patternFill patternType="solid"><fgColor rgb="${rgb(bg)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
+    return add(xfs, `<xf numFmtId="0" fontId="${f}" fillId="${l}" borderId="${line ? 1 : 0}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${left ? "left" : "center"}" vertical="center"${left ? "" : ' shrinkToFit="1"'}/></xf>`);
+  };
+  const col = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26));
+  const c = (r, i, t, st) => `<c r="${col(i)}${r}" s="${style(st)}"${t === "" || t == null ? "/>" : typeof t === "number" ? `><v>${t}</v></c>` : ` t="inlineStr"><is><t xml:space="preserve">${x(t)}</t></is></c>`}`;
+  const sheet = (rows, cols, { merges = [], freeze, wide }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="${freeze}" topLeftCell="B${freeze + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}" ht="${i ? 18 : 26}" customHeight="1">${r.join("")}</row>`).join("")}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.map((q) => `<mergeCell ref="${q}"/>`).join("")}</mergeCells>` : ""}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="${wide ? "landscape" : "portrait"}" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+  // the month
+  const last = m.days.length + m.ends.length, head = { bg: EXP.head, ink: EXP.gold, b: true }, title = (t) => [c(1, 0, `Palms Royale Sofia · ${t} · ${m.title}`, { b: true, size: 15, left: true, line: false })];
+  const rows = [title("Poker schedule"),
+    [c(2, 0, "", head), ...m.days.map((q, i) => c(2, i + 1, dayHead(q), head)), ...m.ends.map((_, i) => c(2, m.days.length + 1 + i, "Days", head))],
+    [c(3, 0, "Name", { ...head, left: true }), ...m.days.map((q, i) => c(3, i + 1, Number(q.slice(8)), head)), ...m.ends.map((q, i) => c(3, m.days.length + 1 + i, q, head))]];
+  for (const r of m.rows) {
+    const n = rows.length + 1;
+    rows.push(r.kind === "group" ? Array.from({ length: last + 1 }, (_, i) => c(n, i, i ? "" : r.name, { bg: EXP.group, b: true, left: true }))
+      : [c(n, 0, r.name, { bg: r.bg, b: r.b || r.kind === "person", left: true }), ...r.cells.map((q, i) => c(n, i + 1, q.t, q)), ...r.end.map((q, i) => c(n, m.days.length + 1 + i, q || (i ? "" : q), { bg: r.bg, b: true }))]);
+  }
+  rows.push([], [c(rows.length + 2, 0, expNote(), { ink: EXP.soft, left: true, line: false })]);
+  const wide = Math.max(18, ...m.rows.map((r) => r.name.length + 3));
+  // the numbers
+  const late = d.late || [], keys = [["work", "Days at work"], ...(d.mark ? [["hol", "Holiday"], ["overday", "Overday 12 h"], ["overday6", "Overday 6 h"], ["ot", "Overtime (h)"]] : []), ...(d.late ? [["late", "Late"]] : []), ...(d.mark ? [["sick", "Sick"], ["noshow", "No show"]] : []), ...(d.hours ? [["owed", "Hours owed"]] : [])];
+  const nums = [title("Numbers"), [c(2, 0, "Name", { ...head, left: true }), ...keys.map(([, l], i) => c(2, i + 1, l, head))]];
+  for (const r of m.rows.filter((q) => q.kind === "person")) { const y = { ...markSums(r.id, m.days), ...rowSums(r.id, m.days), owed: d.hours ? owedBy(r.id) : 0 }, n = nums.length + 1; nums.push([c(n, 0, r.name, { bg: n % 2 ? EXP.bandA : EXP.bandB, b: true, left: true }), ...keys.map(([k], i) => c(n, i + 1, y[k] || (k === "work" ? 0 : ""), { bg: n % 2 ? EXP.bandA : EXP.bandB, ink: k === "owed" && y[k] < 0 ? "#c02418" : EXP.ink }))]); }
+  nums.push([], [c(nums.length + 2, 0, `Holiday without Saturday and Sunday.${d.hours ? " Hours owed: minus = has to give back, counted to today, not only this month." : ""}`, { ink: EXP.soft, left: true, line: false })]);
+  const sheets = [sheet(rows, [wide, ...m.days.map(() => 5.7), ...m.ends.map(() => 7)], { merges: [`A1:${col(last)}1`], freeze: 3, wide: true }), sheet(nums, [wide, ...keys.map(() => 14)], { merges: [`A1:${col(keys.length)}1`], freeze: 2, wide: true })];
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', S = "http://schemas.openxmlformats.org", side = (n) => `<${n} style="thin"><color rgb="${rgb(EXP.line)}"/></${n}>`;
+  return zipFiles([
+    ["[Content_Types].xml", `${X}<Types xmlns="${S}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships"><Relationship Id="rId1" Type="${S}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `${X}<workbook xmlns="${S}/spreadsheetml/2006/main" xmlns:r="${S}/officeDocument/2006/relationships"><sheets><sheet name="${x(m.title)}" sheetId="1" r:id="rId1"/><sheet name="Numbers" sheetId="2" r:id="rId2"/></sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${S}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId3" Type="${S}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", `${X}<styleSheet xmlns="${S}/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${["left", "right", "top", "bottom"].map(side).join("")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((q, i) => [`xl/worksheets/sheet${i + 1}.xml`, q])]);
+}
+// one A4 page, lying: drawn as a picture, so the Cyrillic names look the same everywhere
+async function monthPdf() {
+  const m = exportModel(), W = 3508, H = 2480, pad = 90, cv = document.createElement("canvas"), g = cv.getContext("2d"); cv.width = W; cv.height = H;
+  try { await Promise.all(["400 30px Inter", "700 30px Inter"].map((f) => document.fonts.load(f, "Aб1"))); } catch {}
+  g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
+  const text = (t, x, y, w, { size, ink = EXP.ink, b, left }) => { g.font = `${b ? 700 : 400} ${size}px Inter, Arial, sans-serif`; g.fillStyle = ink; g.textBaseline = "middle"; g.textAlign = left ? "left" : "center"; g.fillText(String(t), left ? x : x + w / 2, y, left ? w : w - 6); };
+  const nameW = 520, endW = 105, top = 210, foot = 90, dw = (W - 2 * pad - nameW - endW * m.ends.length) / m.days.length, headH = 100, rh = Math.min(66, (H - top - headH - foot - pad) / m.rows.length), size = Math.round(rh * 0.5);
+  text(`Poker schedule · ${m.title}`, pad, 115, W / 2, { size: 64, b: true, left: true });
+  g.textAlign = "right"; g.font = "400 34px Inter, Arial, sans-serif"; g.fillStyle = EXP.soft; g.fillText("Palms Royale Sofia", W - pad, 120);
+  const box = (x, y, w, h, bg) => { g.fillStyle = bg; g.fillRect(x, y, w, h); g.strokeStyle = EXP.line; g.lineWidth = 2; g.strokeRect(x, y, w, h); };
+  const dx = (i) => pad + nameW + i * dw, ex = (i) => dx(m.days.length) + i * endW;
+  box(pad, top, nameW, headH, EXP.head); text("Name", pad + 18, top + headH / 2, nameW, { size: 32, ink: EXP.gold, b: true, left: true });
+  m.days.forEach((q, i) => { box(dx(i), top, dw, headH, EXP.head); text(dayHead(q), dx(i), top + 30, dw, { size: 24, ink: isWeekend(q) ? "#8fe0d6" : "#cfc7ae" }); text(Number(q.slice(8)), dx(i), top + 68, dw, { size: 34, ink: isWeekend(q) ? "#8fe0d6" : EXP.gold, b: true }); });
+  m.ends.forEach((q, i) => { box(ex(i), top, endW, headH, EXP.head); text("days", ex(i), top + 30, endW, { size: 24, ink: "#cfc7ae" }); text(q.toLowerCase(), ex(i), top + 68, endW, { size: 28, ink: EXP.gold, b: true }); });
+  m.rows.forEach((r, n) => {
+    const y = top + headH + n * rh, mid = y + rh / 2 + 1;
+    if (r.kind === "group") { box(pad, y, W - 2 * pad, rh, EXP.group); text(r.name, pad + 18, mid, W / 2, { size, b: true, left: true }); return; }
+    box(pad, y, nameW, rh, r.bg); text(r.name, pad + 18, mid, nameW - 30, { size, b: r.b || r.kind === "person", left: true });
+    r.cells.forEach((q, i) => { box(dx(i), y, dw, rh, q.bg); if (q.t !== "") text(q.t, dx(i), mid, dw, { size: q.t === "X" ? Math.round(size * 0.85) : size, ink: q.ink, b: q.b }); });
+    r.end.forEach((q, i) => { box(ex(i), y, endW, rh, r.bg); if (q !== "") text(q || "–", ex(i), mid, endW, { size, b: true }); });
+  });
+  text(expNote(), pad, top + headH + m.rows.length * rh + 44, W - 2 * pad, { size: 27, ink: EXP.soft, left: true });
+  const jpg = new Uint8Array(await (await new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("The page could not be drawn"))), "image/jpeg", 0.93))).arrayBuffer());
+  const enc = new TextEncoder(), parts = [], at = []; let len = 0;
+  const put = (q) => { const b = typeof q === "string" ? enc.encode(q) : q; parts.push(b); len += b.length; }, obj = (q) => { at.push(len); put(`${at.length} 0 obj\n${q}`); };
+  const draw = "q 841.89 0 0 595.28 0 0 cm /P Do Q";
+  put("%PDF-1.4\n"); obj("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"); obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+  obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /P 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
+  obj(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); put(jpg); put("\nendstream\nendobj\n");
+  obj(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream\nendobj\n`);
+  const xref = len; put(`xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((q) => String(q).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+const exportHtml = () => `<div class="expRow">${schedOf().exp ? `<span class="hint">Save the month as</span><button class="btn" data-exp="xlsx">Excel table</button><button class="btn" data-exp="pdf">PDF</button><button class="mclose" id="expX" title="Close">×</button>` : `<button class="btn" id="expGo">Export</button>`}</div>`;
+function bindExport() {
+  const s = schedOf(), box = document.getElementById("schExp"); if (!box) return;
+  const show = (on) => { s.exp = on; box.innerHTML = exportHtml(); bindExport(); if (on) box.scrollIntoView({ block: "nearest" }); };
+  box.querySelector("#expGo")?.addEventListener("click", () => show(true));
+  box.querySelector("#expX")?.addEventListener("click", () => show(false));
+  box.querySelectorAll("[data-exp]").forEach((b) => (b.onclick = async () => {
+    const kind = b.dataset.exp, all = box.querySelectorAll("[data-exp]"); all.forEach((x) => (x.disabled = true));
+    try {
+      const file = kind === "pdf" ? await monthPdf() : monthXlsx(), a = document.createElement("a"), url = URL.createObjectURL(file);
+      a.href = url; a.download = `Palms schedule ${monthDays()[0].slice(0, 7)}.${kind}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      toast("Saved in Downloads"); show(false);
+    } catch (e) { toast(`Not saved: ${e.message || e}`); all.forEach((x) => (x.disabled = false)); }
+  }));
 }
 // the groups as they stand on the page, top to bottom
 function schedGroups() {
@@ -2763,9 +2889,10 @@ function renderMonth() {
       </table></div>
       <div class="rnote"><i class="pdot ok"></i> gets the rota on the phone &nbsp; <i class="pdot no-card"></i> not yet${unreached ? ` (${unreached} dealer${unreached === 1 ? "" : "s"}: ${d.owner ? "tap the name and add the card number" : "the owner adds the card number"}; the dealer also needs the app with that card verified)` : ""} &nbsp; <i class="chdot"></i> changed by hand${d.mark ? " &nbsp; NS = no show / no call &nbsp; Hol = holiday" : ""}</div>`}
     </section>
-    <div id="schedSum">${markSummary(days)}</div>`}
+    <div id="schedSum">${markSummary(days)}</div>
+    ${d.people.length ? `<div id="schExp">${exportHtml()}</div>` : ""}`}
     ${s.modal ? schedModalHtml() : ""}`;
-  bindSchedHead(); showPub(); bindRequests();
+  bindSchedHead(); showPub(); bindRequests(); bindExport();
   const scr = document.querySelector(".schedScroll");
   if (scr) {
     if (left != null) scr.scrollLeft = left;
@@ -2834,6 +2961,11 @@ function schedAct(text, fn) { schedOf().rec = new Map(); fn(); endRec(text); }
 window.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || state.view !== "schedule" || schedOf().mode !== "month" || schedOf().modal || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName)) return;
   e.preventDefault(); undoLast();
+});
+window.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== "z" || state.view !== "schedule" || schedOf().mode !== "rota" || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) return;
+  const r = schedOf().rota; if (!r || r.pick || r.ask || r.who) return;
+  e.preventDefault(); undoRota(r);
 });
 // a shift chosen for a day takes the place of sick, no show or holiday
 function chooseShift(cells) {
@@ -3213,14 +3345,39 @@ async function loadRota(r, wanted = () => true) {
 }
 // the next change of dealers: at 12:20 it is 12:30, or 12:40 with 20 minutes
 const nextChange = (r) => (r.day === rotaToday() ? r.cols.findIndex((c) => c.a > Date.now()) : 0);
-// Fill the rota writes only the next change (Leo, 27.12: much can happen in 4 hours), unless other hours were chosen
+// Fill the rota writes one change (Leo, 27.12: much can happen in 4 hours, no hours to choose): today the next one by the clock,
+// on another day the first evening hour that is still empty
 function rotaHours(r) {
   if (!r.cols.length) return;
-  if (!r.fromSet || (r.day === rotaToday() && !r.cols.some((c) => c.a === r.from && c.z > Date.now()))) {
-    const i = r.day === rotaToday() ? nextChange(r) : r.cols.findIndex((c) => c.a >= rotaEvening(r));
-    r.fromSet = false; r.from = r.cols[i < 0 ? r.cols.length - 1 : i].a;
+  const on = new Set([...r.cells.keys()].map((k) => Number(k.split("|")[1])));
+  const i = r.day === rotaToday() ? nextChange(r) : r.cols.findIndex((c, k) => c.a >= rotaEvening(r) && !on.has(k)), c = r.cols[i < 0 ? r.cols.length - 1 : i];
+  r.from = c.a; r.to = c.z;
+}
+// ── Undo in the rota (Leo, 27.12): how it stood before every step. A turn that began meanwhile stays as it was dealt ──
+function keepRota(r, text, came) {
+  const l = (r.undos ||= []);
+  l.push({ text, came, t: Date.now(), every: r.every, cols: r.cols, cells: new Map(r.cells), notes: { ...r.notes }, hand: new Set(r.hand), off: new Set(r.off), extra: new Set(r.extra), dirty: r.dirty, rev: r.rev });
+  if (l.length > 50) l.shift();
+}
+async function undoRota(r) {
+  if (!r?.undos?.length || r.busy || r.undoing) return;
+  const u = r.undos.pop(), here = () => state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota";
+  if (u.came) { r.undoing = true; const ok = await setCame(r, u.came.p, u.came.at, true); r.undoing = false; if (!ok) { r.undos.push(u); if (here()) renderRota(); return; } }
+  const now = Date.now(), cells = new Map(u.cells);
+  for (const [i, c] of r.cols.entries()) {
+    if (r.day !== rotaToday() || !(c.a > u.t && c.a <= now)) continue;
+    const j = u.cols.findIndex((o) => o.a === c.a && o.z === c.z);
+    if (j < 0) { r.undos = []; toast("These hours have begun, they stay as they are"); if (here()) renderRota(); return; }
+    for (const p of r.people) { const v = r.cells.get(`${p.id}|${i}`); v == null ? cells.delete(`${p.id}|${j}`) : cells.set(`${p.id}|${j}`, v); }
   }
-  if (!r.toSet || !(r.to > r.from)) { r.toSet = false; r.to = r.cols.find((c) => c.a === r.from)?.z ?? rotaEnd(r.day); }
+  const print = (x, c) => JSON.stringify([x.every, [...c].map(String).sort(), [...x.hand].sort(), [...x.off].sort(), [...x.extra].sort(), Object.entries(x.notes).map(String).sort()]);
+  if (!u.came && print(u, cells) === print(r, r.cells)) { toast(`${u.text}: that turn has begun, it stays`); if (here()) renderRota(); return; }
+  Object.assign(r, { every: u.every, cols: u.cols, cells, notes: u.notes, hand: u.hand, off: u.off, extra: u.extra, stash: null, sent: null, pick: null, ask: null, who: null });
+  localStorage.setItem("palms-rota-every", r.every); saveHand(r);
+  // back at what is saved: there is nothing to confirm
+  if (!u.dirty && u.rev === r.rev && String([...cells]) === String([...u.cells])) { r.dirty = r.filled = false; localStorage.removeItem(draftKey(r.day)); } else saveDraft(r);
+  toast(`Taken back: ${u.text}`);
+  if (here()) renderRota();
 }
 const rotaTableNos = (r) => [...new Set([...ROOM_PLAN.map((p) => p.no), ...openNow(), ...rotaTables(r)])].sort((a, b) => a - b);
 // everyone with a shift that day, whoever was added by hand, and whoever already has a table
@@ -3261,19 +3418,22 @@ function widenRota(r) {
   r.cells = new Map([...r.cells].map(([k, v]) => { const [p, i] = k.split("|"); return [`${p}|${Number(i) + add.length}`, v]; }));
   if (r.dirty) saveDraft(r);
 }
-// "came earlier" (Leo, 27.12): saved at once for everyone, only for this day
+// "came earlier" and "late" (Leo, 27.12): in a window that opens from the name. Saved at once for everyone, only for this day
 function cameHtml(r, d) {
-  if (!r.came || d.away) return "";
-  const zero = rotaAt(r.day, "07:00"), end = d.h == null ? rotaEnd(r.day) : d.plan, list = [];
+  const zero = rotaAt(r.day, "07:00"), end = d.h == null ? rotaEnd(r.day) : d.plan, list = [], set = d.came || d.late;
   for (let t = zero; t < end; t += HOUR / 2) list.push(hm(t));
+  const b = (v, l, on) => `<button class="btn ${on ? "gold" : ""}" data-came="${v}">${l}</button>`;
   // the day of the rota starts at 07:00: who starts then can only be late. Who has no shift cannot be late
-  const word = d.h == null ? "came at" : list.length ? "came earlier" : "on time", set = d.came || d.late;
-  return `<select class="came ${d.late ? "late" : d.came ? "on" : ""}" data-came="${d.id}" title="${esc(d.name)}: ${word}"><option value="">${set ? (d.h == null ? "all day" : `no, at ${hm(d.plan)}`) : `${word}…`}</option>${d.h == null ? "" : `<option value="late" ${d.late ? "selected" : ""}>Late</option>`}${list.map((x) => `<option value="${x}" ${x === d.came ? "selected" : ""}>${d.came === x ? "came " : ""}${x}</option>`).join("")}</select>`;
+  return `<div class="overlay"><div class="modal">
+    <div class="mhead"><div><div class="mtitle">${esc(d.name)}</div><div class="hint">${d.h == null ? "added, without a shift" : `on shift from ${d.h}:00`} · ${esc(shortDay(r.day))}</div></div><button class="mclose" id="rwClose">×</button></div>
+    <div class="row">${b("", d.h == null ? "Here all day" : `On time, ${hm(d.plan)}`, !set)}${d.h == null ? "" : b("late", "Late", d.late)}</div>
+    ${list.length ? `<div class="mlabel">${d.h == null ? "Came at" : "Came earlier, at"}</div><div class="hourPick">${list.map((x) => b(x, x, x === d.came)).join("")}</div>` : ""}</div></div>`;
 }
-async function setCame(r, p, at) {
+async function setCame(r, p, at, back) {
   const mine = () => rotaDealers(r).find((d) => d.id === p), name = r.people.find((x) => x.id === p).name;
   try { await floor("POST", { action: "rota-came", venueId: state.venue, day: r.day, p, at }); }
-  catch (e) { toast(`Not saved: ${e.message}`); if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") renderRota(); return; }
+  catch (e) { toast(`Not saved: ${e.message}`); if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") renderRota(); return false; }
+  if (!back) keepRota(r, `${name} ${at === "late" ? "late" : at ? `came at ${at}` : "on time"}`, { p, at: r.came.get(p) || "" });
   r.extra.add(p); at ? r.came.set(p, at) : r.came.delete(p);
   widenRota(r);
   // later than before: what was written for the hours before goes
@@ -3282,13 +3442,14 @@ async function setCame(r, p, at) {
   if (gone) { r.sent = null; saveDraft(r); }
   toast(`${name}: ${at === "late" ? "late, counted for the month" : at ? `came at ${at}` : `at ${hm(mine()?.plan ?? 0)}`}${gone ? ". The tables before that are taken off, confirm the rota again" : ""}`);
   if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") { schedScrollReset(); renderRota(); }
+  return true;
 }
 // the shifts begin while the page stands open: who has started lights up
 // and a table that opens or closes comes in or goes out by itself
 // the tables and what is played there: also a game that changes is shown by itself
 const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}`).join("|");
 async function rotaTick() {
-  const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
+  const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.who && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
   if (r.day === rotaToday()) { try { await loadTables(); } catch {} if (!idle()) return; }
   if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r)) renderRota();
@@ -3298,10 +3459,11 @@ setInterval(rotaTick, 15000);
 // A box keeps what was written for its hour.
 function setEvery(r, every) {
   if (r.every === every) return;
+  keepRota(r, `every ${every} min`);
   const print = () => JSON.stringify([...r.cells]), st = r.stash;
   // straight back to the other length with nothing changed since: exactly as it was
-  if (st && st.every === every && st.after === print()) { Object.assign(r, { every, cols: st.cols, cells: st.cells, from: st.from, to: st.to, stash: null }); if (r.cells.size) saveDraft(r); return; }
-  const was0 = { every: r.every, cols: r.cols, cells: r.cells, from: r.from, to: r.to };
+  if (st && st.every === every && st.after === print()) { Object.assign(r, { every, cols: st.cols, cells: st.cells, stash: null }); if (r.cells.size) saveDraft(r); return; }
+  const was0 = { every: r.every, cols: r.cols, cells: r.cells };
   r.every = every;
   const now = Date.now(), hour = (t) => (t - rotaAt(r.day, "07:00")) % HOUR === 0;
   // nothing written yet: the whole day is cut anew
@@ -3311,29 +3473,28 @@ function setEvery(r, every) {
     cols.forEach((c, i) => { const j = i < k ? i : old.findIndex((o) => o.a <= c.a && o.z > c.a); for (const p of r.people) { const v = was.get(`${p.id}|${j}`); if (v != null) cells.set(`${p.id}|${i}`, v); } });
     r.cols = cols; r.cells = cells;
     if (cells.size) { r.sent = null; saveDraft(r); }
-    const f = cols.find((c) => c.a >= r.from) || cols[cols.length - 1], t = cols.find((c) => c.z >= r.to && c.z > f.a) || cols[cols.length - 1];
-    r.from = f.a; r.to = t.z;
     r.stash = { ...was0, after: print() };
-    if (cells.size) toast("Same tables, new hours. Press Fill the rota to share the turns out again.");
+    if (cells.size) toast("Same tables, new hours. Press Fill the rota to write the next change again.");
   }
 }
-const rotaRange = (r) => [r.cols.findIndex((c) => c.a === r.from), r.cols.findIndex((c) => c.z === r.to) + 1];
 function planRota(r, fill) {
   rotaHours(r);
-  const tables = rotaTables(r);
+  const tables = rotaTables(r), a = r.cols.findIndex((c) => c.a === r.from);
   if (fill && !tables.length) return toast("No table is open. Choose a number first");
-  const [a, z] = rotaRange(r);
-  if (a < 0 || z <= a) return toast("Choose the hours again");
-  if (r.day === rotaToday() && nextChange(r) < 0 && !r.fromSet) return toast("The day of the rota is over");
-  if (fill) fillRota(r.cols, a, tables, rotaDealers(r), r.cells, z, canDeal(r));
-  else for (const k of [...r.cells.keys()]) { const i = Number(k.split("|")[1]); if (i >= a && i < z) r.cells.delete(k); }
-  toast(`${fill ? "Filled" : "Empty"} from ${hm(r.cols[a].a)} to ${hm(r.cols[z - 1].z)}`);
+  if (a < 0 || (r.day === rotaToday() && nextChange(r) < 0)) return toast("The day of the rota is over");
+  if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
+  else {
+    // what has begun stays, everything ahead goes
+    const gone = [...r.cells.keys()].filter((k) => r.day !== rotaToday() || Number(k.split("|")[1]) >= a); if (!gone.length) return toast("Nothing is written ahead");
+    keepRota(r, "Clear"); gone.forEach((k) => r.cells.delete(k)); toast("Everything ahead is empty");
+  }
   r.sent = null; saveDraft(r); r.filled = fill; renderRota();
 }
 const lastWritten = (r) => Math.max(-1, ...[...r.cells].filter(([, t]) => typeof t === "number").map(([k]) => Number(k.split("|")[1])));
 // share the tables again from the next change to the last hour that is written; fix = who goes where first
 function shareAgain(r, fix) {
-  const a = nextChange(r), tables = rotaTables(r); if (a < 0) return;
+  const a = r.day === rotaToday() ? nextChange(r) : Math.min(...[...r.cells.keys()].map((k) => Number(k.split("|")[1])), r.cols.length), tables = rotaTables(r); if (a < 0 || a >= r.cols.length) return;
+  keepRota(r, "tables shared again");
   const z = Math.max(lastWritten(r) + 1, a + 1);
   if (tables.length) fillRota(r.cols, a, tables, rotaDealers(r), r.cells, z, canDeal(r), fix);
   else for (const k of [...r.cells.keys()]) if (Number(k.split("|")[1]) >= a) r.cells.delete(k);
@@ -3391,7 +3552,7 @@ function rotaTips(r, dealers, tables, shut) {
   if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= 2 * turn - 1000) {
     const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
     const done = nx >= 0 && at(hi, nx) === "B" && dealers.some((d) => typeof at(d, nx) === "number");
-    if (x || !done) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
+    if (x || !done) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { keepRota(r, `T${x.t} to ${x.lo.name}`); r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
   }
   // too long without a break while someone who deals that game rests
   for (const d of live) {
@@ -3424,7 +3585,9 @@ function renderRota() {
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
-  const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => d.away && r.cols.some((c, i) => c.z > now && r.cells.has(`${d.id}|${i}`)));
+  const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => d.away && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && r.cells.has(`${d.id}|${i}`)));
+  if (stuck.length) tips.unshift({ bad: true, html: `${esc(stuck.map((d) => d.name).join(", "))} ${stuck.length === 1 ? "is" : "are"} not coming and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
+  const who = r.who && dealers.find((d) => d.id === r.who && !d.away);
   $app.innerHTML = `
     ${topbar("schedule")}
     ${schedHead(s, `<div class="pnav"><button class="round" id="qPrev" title="The day before">‹</button><b>${esc(longDay(r.day))}</b><button class="round" id="qNext" title="The day after">›</button></div>${r.day === rotaToday() ? "" : `<button class="btn" id="qToday">Today</button>`}`,
@@ -3435,49 +3598,50 @@ function renderRota() {
     ${!r.people ? (r.err ? "" : `<div class="updated">Loading…</div>`) : `
     <section class="card planCard">
       <div class="planRow">
-        <label class="fld">From<select id="qFrom">${r.cols.filter((c) => r.day !== rotaToday() || c.z > now || c.a === r.from).map((c) => `<option value="${c.a}" ${c.a === r.from ? "selected" : ""}>${hm(c.a)}</option>`).join("")}</select></label>
-        <label class="fld">Until<select id="qTo">${r.cols.filter((c) => c.z > r.from).map((c) => `<option value="${c.z}" ${c.z === r.to ? "selected" : ""}>${hm(c.z)}</option>`).join("")}</select></label>
         <div class="fld">Change every<div class="seg">${[20, 30].map((m) => `<button class="${m === r.every ? "on" : ""}" data-every="${m}">${m} min</button>`).join("")}</div></div>
-        <div class="row" style="margin-left:auto"><button class="btn" id="qBlank" title="Empty the boxes between these hours">Clear</button><button class="btn gold" id="qFill">Fill the rota</button></div>
+        <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(r.from)} to ${hm(r.to)}">Fill the rota · ${hm(r.from)}</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${tables.includes(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameIn(r, n) || "Closed now")}">${n}</button>`).join("")}</div>
       ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : `<div class="hint">${r.day === rotaToday() ? "No table is open now. " : ""}Tap a number to write a table that is still closed.</div>`}
     </section>
     <section class="card" style="margin-top:16px">
-      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or let Fill the rota write it between the hours above</span></div>
+      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change</span></div>
       ${away.length ? `<div class="hint awayNote">Not coming: ${away.map((p) => `${esc(p.name)} <b style="color:${MARKS[r.mark.get(p.id).m].c}">${MARKS[r.mark.get(p.id).m].name}</b>`).join(", ")}</div>` : ""}
-      ${stuck.length ? `<div class="err" style="margin:0 0 10px">${esc(stuck.map((d) => d.name).join(", "))} still ${stuck.length === 1 ? "has" : "have"} tables ahead. Press Fill the rota to give them to the others, then confirm.</div>` : ""}
       ${tips.map((x, k) => `<div class="tip ${x.bad ? "bad" : ""}"><span>${x.html}</span>${x.btn ? `<button class="btn" data-tip="${k}">${x.btn}</button>` : ""}</div>`).join("")}
       ${!dealers.length ? `<div class="empty">No dealer has a shift on this day. Plan the month first, or add someone below.</div>` : ""}
       ${dealers.length && r.cols.length ? `<div class="schedScroll"><table class="sched rota">
         <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}">${hm(c.a)}</th>`).join("")}</tr></thead>
-        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${load(d)}</span>${cameHtml(r, d)}</div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from; if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
+        <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier or late">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? "added" : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${d.late || d.came ? `<small class="${d.late ? "wasLate" : "wasEarly"}">${d.late ? "late" : `came ${d.came}`}</small>` : ""}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from; if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${t === "B" ? "brk" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${t == null && (c.a < d.from || c.z > d.to) ? " · not on shift" : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}">${t === "B" ? "break" : t ? `T${t}` : ""}</button></td>`; }).join("")}</tr>`).join("")}</tbody>
         ${uncovered.some((x) => x.length) ? `<tbody><tr class="tot miss"><th>No dealer at</th>${uncovered.map((x) => `<td>${x.map((t) => "T" + t).join(" ")}</td>`).join("")}</tr></tbody>` : ""}
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       ${free.length ? `<div class="row" style="margin-top:12px"><select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>` : ""}
     </section>`}
-    ${r.pick ? rotaPickHtml(r, dealers) : r.ask ? rotaAskHtml(r) : ""}`;
+    ${r.pick ? rotaPickHtml(r, dealers) : r.ask ? rotaAskHtml(r) : who ? cameHtml(r, who) : ""}`;
   bindSchedHead();
   const by = (id) => document.getElementById(id), scr = document.querySelector(".schedScroll");
-  if (scr) { if (left != null) scr.scrollLeft = left; else { const t = scr.querySelector(`[data-col="${r.from}"]`), name = scr.querySelector("thead th"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - name.offsetWidth - 70); } }
+  if (scr) { if (left != null) scr.scrollLeft = left; else { const t = scr.querySelector(`[data-col="${r.day === rotaToday() ? r.from : r.cols.find((c) => c.a >= rotaEvening(r))?.a}"]`), name = scr.querySelector("thead th"); if (t) scr.scrollLeft = Math.max(0, t.offsetLeft - name.offsetWidth - 70); } }
   const go = (day) => openRota(day);
   by("qPrev").onclick = () => go(dayAt(r.day, -1)); by("qNext").onclick = () => go(dayAt(r.day, 1));
   if (by("qToday")) by("qToday").onclick = () => go(rotaToday());
   by("qConfirm").onclick = () => confirmRota(r);
   if (!r.people) return;
-  by("qFrom").onchange = (e) => { r.from = Number(e.target.value); r.fromSet = true; renderRota(); };
-  by("qTo").onchange = (e) => { r.to = Number(e.target.value); r.toSet = true; renderRota(); };
   document.querySelectorAll("[data-every]").forEach((b) => (b.onclick = () => { setEvery(r, Number(b.dataset.every)); localStorage.setItem("palms-rota-every", r.every); schedScrollReset(); renderRota(); }));
-  by("qBlank").onclick = () => planRota(r, false); by("qFill").onclick = () => planRota(r, true);
-  if (by("qAdd")) by("qAdd").onchange = (e) => { if (e.target.value) { r.extra.add(e.target.value); renderRota(); } };
-  document.querySelectorAll("[data-tp]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.tp), open = r.day === rotaToday() && openNow().includes(n); if (!open) { r.ask = n; return renderRota(); } r.off.has(n) ? r.off.delete(n) : r.off.add(n); saveHand(r); renderRota(); }));
+  by("qBlank").onclick = () => planRota(r, false); by("qFill").onclick = () => planRota(r, true); by("qUndo").onclick = () => undoRota(r);
+  if (by("qAdd")) by("qAdd").onchange = (e) => { if (e.target.value) { keepRota(r, `${r.people.find((p) => p.id === e.target.value)?.name} added`); r.extra.add(e.target.value); renderRota(); } };
+  document.querySelectorAll("[data-tp]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.tp), open = r.day === rotaToday() && openNow().includes(n); if (!open) { r.ask = n; return renderRota(); } keepRota(r, `T${n} ${r.off.has(n) ? "in" : "out"}`); r.off.has(n) ? r.off.delete(n) : r.off.add(n); saveHand(r); renderRota(); }));
   document.querySelectorAll("[data-ask]").forEach((b) => (b.onclick = () => { r.ask = Number(b.dataset.ask); renderRota(); }));
   document.querySelectorAll("[data-tip]").forEach((b) => (b.onclick = () => tips[b.dataset.tip].run()));
-  document.querySelectorAll("[data-came]").forEach((x) => (x.onchange = () => { x.disabled = true; x.blur(); setCame(r, x.dataset.came, x.value); }));
+  document.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { r.who = b.dataset.who; renderRota(); }));
+  if (who) {
+    const shut = () => { r.who = null; renderRota(); };
+    by("rwClose").onclick = shut;
+    document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); };
+    document.querySelectorAll("[data-came]").forEach((b) => (b.onclick = () => { r.who = null; if (b.dataset.came === (who.late ? "late" : who.came || "")) return renderRota(); document.querySelectorAll("[data-came]").forEach((x) => (x.disabled = true)); setCame(r, who.id, b.dataset.came); }));
+  }
   document.querySelectorAll("[data-rc]").forEach((b) => (b.onclick = () => { r.pick = b.dataset.rc; renderRota(); }));
   if (r.ask) {
     const n = r.ask, shut = () => { r.ask = null; renderRota(); };
-    const put = (game) => { game == null ? (r.hand.delete(n), delete r.notes[n]) : (r.hand.add(n), (r.notes[n] = game)); saveHand(r); if (r.cells.size) { r.sent = null; saveDraft(r); } shut(); };
+    const put = (game) => { keepRota(r, game == null ? `T${n} out` : `T${n} ${game || "not known yet"}`); game == null ? (r.hand.delete(n), delete r.notes[n]) : (r.hand.add(n), (r.notes[n] = game)); saveHand(r); if (r.cells.size) { r.sent = null; saveDraft(r); } shut(); };
     by("raClose").onclick = shut;
     document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); };
     document.querySelectorAll(".modal .gameBtn").forEach((b) => (b.onclick = () => put(b.dataset.tour ?? limitName(groups().find((g) => limitKey(g.sample) === b.dataset.key).sample))));
@@ -3491,6 +3655,8 @@ function renderRota() {
     document.querySelectorAll("[data-put]").forEach((b) => (b.onclick = () => {
       const v = b.dataset.put, [p, i] = r.pick.split("|"), was = r.cells.get(r.pick), t = Number(v);
       // someone is at that table already: the two change places
+      if ((v === "" ? undefined : v === "B" ? "B" : t) === was) return shut();
+      keepRota(r, `${dealers.find((d) => d.id === p)?.name || ""} ${hm(r.cols[i].a)}`);
       const other = v && v !== "B" && t !== was ? dealers.find((d) => d.id !== p && r.cells.get(`${d.id}|${i}`) === t) : null;
       v === "" ? r.cells.delete(r.pick) : r.cells.set(r.pick, v === "B" ? "B" : t);
       if (other) { r.cells.set(`${other.id}|${i}`, was ?? "B"); toast(`${other.name}: ${typeof was === "number" ? `T${was}` : "break"} at ${hm(r.cols[i].a)}`); }
