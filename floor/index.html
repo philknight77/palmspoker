@@ -525,6 +525,11 @@
   .since input { color-scheme: dark; } .since b { display: block; padding: 11px 0; font-size: 16px; color: var(--gold); }
   .sched:not(.rota) tr[data-row] > th { white-space: nowrap; }
   .rowH { display: inline-block; box-sizing: border-box; width: 24px; margin-right: 7px; padding: 1px 0; border-radius: 6px; text-align: center; font-style: normal; font-size: 11px; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+  .navN { font: 700 11px/18px Inter, sans-serif; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: #f0281e; color: #fff; text-align: center; display: inline-block; letter-spacing: 0; } .navN[hidden] { display: none; }
+  .reqCard { margin-bottom: 16px; } .req { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--border); font-size: 14px; } .req span { display: block; color: var(--sec); font-size: 13px; margin-top: 2px; }
+  .req em { font-style: normal; color: var(--sec); font-size: 13px; } .req.soft { color: var(--sec); } .req.soft b { color: var(--text); font-weight: 600; } .req .approved { color: #a4e800; } .req .refused { color: #ff7a70; } .reqBtns { display: flex; gap: 8px; } .reqBtns .sure { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .reqCard details { border-top: 1px solid var(--border); padding-top: 10px; } .reqCard summary { cursor: pointer; color: var(--sec); font-size: 13px; }
+  .tellList { display: grid; gap: 10px; max-height: 38vh; overflow: auto; margin-top: 12px; font-size: 14px; } .tellList span { display: block; color: var(--sec); font-size: 13px; line-height: 1.5; } .tellList i { color: var(--muted); font-size: 12px; }
   .schPub { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; color: var(--sec); font-size: 12px; } .schPub .wait { color: var(--gold); }
   .dayBtn { display: block; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0 4px; cursor: pointer; border-radius: 8px; }
   .dayBtn:hover { color: var(--gold); }
@@ -1024,7 +1029,7 @@ function topbar(view) {
   return `
     <div class="topbar">
       <img class="logo" src="logo.png" alt="Palms Poker" />
-      <div class="nav">${pill("tables", "Tables")}${pill("limits", "Limits")}${pill("schedule", "Schedule")}${pill("draws", "Draws")}${pill("stats", "Stats")}${state.owner ? pill("staff", "Staff") : ""}</div>
+      <div class="nav">${pill("tables", "Tables")}${pill("limits", "Limits")}${pill("schedule", "Schedule" + reqBadge())}${pill("draws", "Draws")}${pill("stats", "Stats")}${state.owner ? pill("staff", "Staff") : ""}</div>
       <div class="tright">
         <div class="hello"><b>Welcome, ${esc(state.name)}</b><span>${esc(venueName)} · cash games</span></div>
         <span class="avatar" title="${esc(state.name)}">${esc(initials(state.name))}</span>
@@ -2391,6 +2396,7 @@ async function openSchedule() {
   s.data = null; s.err = "";
   renderSchedule();
   await flushShifts(); await s.ordering;
+  loadRequests();
   await loadMonth();
   if (state.view === "schedule" && s.mode === "month") renderSchedule();
 }
@@ -2580,6 +2586,54 @@ window.addEventListener("pointermove", dragMove);
 window.addEventListener("pointerup", () => dragEnd(true));
 window.addEventListener("pointercancel", () => dragEnd());
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sched?.drag) dragEnd(); });
+// ── requests from the app (Leo, 27.12): a holiday or a swap. Any supervisor answers; who it was the server
+// tells only the owner and the room manager ──
+const openReqs = () => (state.reqs?.list || []).filter((r) => r.status === "waiting");
+const reqBadge = () => { const n = openReqs().length; return `<i class="navN" id="reqN" ${n ? "" : "hidden"}>${n}</i>`; };
+async function loadRequests() {
+  const venue = state.venue, user = state.session?.user.id; if (!venue || !user) return;
+  state.reqs = { ...(state.reqs?.user === user ? state.reqs : { list: [] }), user, asked: Date.now() };
+  try { const r = await floor("POST", { action: "sched-requests", venueId: venue }); if (state.session?.user.id === user) state.reqs.list = r.requests || []; } catch { return; }
+  const b = document.getElementById("reqN"), n = openReqs().length; if (b) { b.textContent = n; b.hidden = !n; }
+  const box = document.getElementById("schReq"); if (box && !box.querySelector(".sure") && !state.reqs.busy) { box.innerHTML = requestsHtml(); bindRequests(); }
+}
+setInterval(() => { if (state.venue && state.session && !document.hidden && (state.reqs?.user !== state.session.user.id || Date.now() - state.reqs.asked > 180000)) loadRequests(); }, 5000);
+const reqDays = (r) => { let n = 0; for (let t = Date.parse(r.day + "T12:00:00Z"); t <= Date.parse(r.until + "T12:00:00Z"); t += 864e5) if (![0, 6].includes(new Date(t).getUTCDay())) n++; return `${n} day${n === 1 ? "" : "s"}`; };
+function requestsHtml() {
+  const all = state.reqs?.list || []; if (!all.length) return "";
+  const what = (r) => (r.kind === "holiday" ? `<b>${esc(r.who)}</b> · holiday<span>${esc(r.text)} · ${reqDays(r)}</span>` : `<b>${esc(r.who)}</b> and <b>${esc(r.other)}</b> · swap<span>${esc(r.text)}</span>`);
+  const wait = openReqs(), asked = all.filter((r) => r.status === "asked"), done = all.filter((r) => r.done).sort((a, b) => (a.done < b.done ? 1 : -1));
+  const when = (t) => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return `<section class="card reqCard"><div class="cardHead"><h3>Requests</h3><span>${wait.length ? `${wait.length} waiting for an answer` : "nothing waiting"}</span></div>
+    ${wait.map((r) => `<div class="req"><div>${what(r)}</div>${r.own ? `<em>your own: someone else answers</em>` : `<div class="reqBtns"><button class="btn gold" data-req="${r.id}" data-yes="1">Approve</button><button class="btn" data-req="${r.id}">Refuse</button></div>`}</div>`).join("")}
+    ${asked.map((r) => `<div class="req soft"><div>${what(r)}</div><em>waiting for ${esc(r.other)} to agree</em></div>`).join("")}
+    ${done.length ? `<details ${state.reqs.seeDone ? "open" : ""}><summary>Answered (${done.length})</summary>${done.map((r) => `<div class="req soft"><div>${what(r)}</div><em><b class="${r.status}">${r.status === "approved" ? "approved" : "refused"}</b>${r.by ? ` by ${esc(r.by)}` : ""}, ${when(r.done)}</em></div>`).join("")}</details>` : ""}</section>`;
+}
+function bindRequests() {
+  const det = document.querySelector("#schReq details"); if (det) det.ontoggle = () => { state.reqs.seeDone = det.open; };
+  document.querySelectorAll("[data-req]").forEach((b) => (b.onclick = () => {
+    // the first tap asks, the second does it: the people are told at once
+    if (!b.classList.contains("sure")) {
+      document.querySelectorAll("[data-req].sure").forEach((x) => { x.classList.remove("sure"); x.textContent = x.dataset.yes ? "Approve" : "Refuse"; });
+      b.classList.add("sure"); b.textContent = b.dataset.yes ? "Yes, approve" : "Yes, refuse"; return;
+    }
+    decideRequest(b.dataset.req, !!b.dataset.yes);
+  }));
+}
+async function decideRequest(id, yes) {
+  const s = schedOf(); if (state.reqs.busy) return;
+  state.reqs.busy = true; document.querySelectorAll("[data-req]").forEach((b) => (b.disabled = true));
+  try {
+    await flushShifts(); await s.ordering;
+    await floor("POST", { action: "sched-decide", venueId: state.venue, id, yes });
+    s.undos = []; // the steps before it no longer fit what stands
+    toast(yes ? "Approved. It is on the schedule and in the app" : "Refused");
+  } catch (e) { toast(e.message); }
+  state.reqs.busy = false;
+  await Promise.all([loadRequests(), loadMonth()]);
+  if (state.view === "schedule" && s.mode === "month") renderMonth();
+}
+
 // ── Publish (Leo, 27.12): the staff see the month in the app ("My schedule") as it was when the owner last pressed it ──
 function pubChanges() {
   const d = schedOf().data, was = new Map(d.pub.cells.map((c) => [`${c.p}|${c.d}`, `${c.v || ""}|${c.m || ""}|${c.ot || ""}`])), keys = new Set([...was.keys(), ...d.cell.keys(), ...d.mark.keys()]);
@@ -2592,17 +2646,42 @@ function showPub() {
   if (!d || !("pub" in d) || !d.cell.size) { el.innerHTML = ""; return; }
   const n = d.pub ? pubChanges() : 0, at = d.pub && new Date(d.pub.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const say = !d.pub ? "The staff do not see this month in the app yet" : n ? `${n} change${n === 1 ? "" : "s"} the staff do not see yet` : `In the app since ${at}`;
-  el.innerHTML = `<span class="${d.pub && !n ? "" : "wait"}">${say}</span>${d.owner && (!d.pub || n) ? `<button class="btn gold" id="schPublish" ${s.publishing ? "disabled" : ""}>Publish</button>` : ""}`;
-  if (document.getElementById("schPublish")) document.getElementById("schPublish").onclick = publishMonth;
+  el.innerHTML = `<span class="${d.pub && !n ? "" : "wait"}">${say}</span>${d.owner && (!d.pub || n) ? `<button class="btn gold" id="schPublish" ${s.publishing ? "disabled" : ""}>Publish</button>` : d.owner ? `<button class="btn" id="schPublish" title="Send a notification that the month is in the app" ${s.publishing ? "disabled" : ""}>Notify</button>` : ""}`;
+  if (document.getElementById("schPublish")) document.getElementById("schPublish").onclick = askPublish;
 }
-async function publishMonth() {
+// first who gets a notification, then the month goes out
+async function askPublish() {
   const s = schedOf(), month = monthDays()[0]; if (s.publishing) return;
   s.publishing = true; showPub();
   try {
     await flushShifts(); await s.ordering;
-    await floor("POST", { action: "sched-publish", venueId: state.venue, month });
-    toast(`${periodLabel("month", new Date(month + "T12:00"))} is in the app`);
-  } catch (e) { toast(`Not published: ${e.message}`); }
+    const r = await floor("POST", { action: "sched-publish", venueId: state.venue, month, dry: true });
+    if (state.view === "schedule" && s.mode === "month" && monthDays()[0] === month) s.modal = { kind: "publish", month, ...r, same: !!s.data.pub && !pubChanges(), tell: r.first || (s.data.pub && !pubChanges()) ? "all" : r.people.some((p) => p.what.length) ? "changed" : "none" };
+  } catch (e) { toast(`Could not check the changes: ${e.message}`); }
+  s.publishing = false;
+  if (state.view === "schedule" && s.mode === "month") renderMonth();
+}
+function publishModalHtml(m) {
+  const changed = m.people.filter((p) => p.what.length), told = m.tell === "all" ? m.people : m.tell === "changed" ? changed : [], n = (k) => `${k} ${k === 1 ? "person" : "people"}`;
+  const opts = [...(changed.length ? [["changed", `Only those with a change (${changed.length})`]] : []), ["all", `Everyone (${m.people.length})`], ...(m.same ? [] : [["none", "Nobody"]])];
+  const deaf = told.filter((p) => p.phone !== "ok"), name = esc(periodLabel("month", new Date(m.month + "T12:00")));
+  return `<div class="overlay"><div class="modal">
+    <div class="mhead"><div><div class="mtitle">${m.same ? "Notify the staff" : "Publish"}</div><div class="hint">${name}${m.same ? " is in the app already" : ": the staff will see it in the app as it is now"}</div></div><button class="mclose" id="smClose">×</button></div>
+    <div class="slab">Who gets a notification?</div>
+    <div class="paints">${opts.map(([k, l]) => `<button class="paint ${m.tell === k ? "on" : ""}" data-tell="${k}" style="--c:#e9c776">${l}</button>`).join("")}</div>
+    ${m.tell === "changed" ? `<div class="tellList">${changed.map((p) => `<div><b>${esc(p.name)}</b>${p.phone === "ok" ? "" : ` <i>no notifications</i>`}<span>${p.what.slice(0, 3).map(esc).join("<br>")}${p.what.length > 3 ? `<br>and ${p.what.length - 3} more` : ""}</span></div>`).join("")}</div>` : ""}
+    ${m.tell === "none" ? `<div class="hint">They will see it when they open My schedule.</div>` : deaf.length ? `<div class="hint">${n(told.length - deaf.length)} will get it. No notifications on the phone: ${deaf.map((p) => esc(p.name)).join(", ")}.</div>` : `<div class="hint">${n(told.length)} will get it.</div>`}
+    <div class="err" id="smErr"></div>
+    <div class="row"><button class="btn gold" id="pubGo" ${m.busy ? "disabled" : ""}>${m.same ? "Send" : m.tell === "none" ? "Publish" : "Publish and notify"}</button></div></div></div>`;
+}
+async function publishMonth(m) {
+  const s = schedOf(); if (s.publishing) return;
+  s.publishing = true; m.busy = true; document.getElementById("pubGo").disabled = true;
+  try {
+    const r = await floor("POST", { action: "sched-publish", venueId: state.venue, month: m.month, tell: m.tell });
+    s.modal = null;
+    toast(`${periodLabel("month", new Date(m.month + "T12:00"))} is in the app${r.pushError ? ". The notifications did not go out" : r.sent?.length ? `, ${r.sent.length} notified` : m.tell !== "none" ? ", nobody could be notified" : ""}`);
+  } catch (e) { m.busy = false; toast(`Not published: ${e.message}`); }
   s.publishing = false;
   await loadMonth();
   if (state.view === "schedule" && s.mode === "month") renderMonth();
@@ -2621,6 +2700,7 @@ function renderMonth() {
       `<span id="schPub" class="schPub"></span>${d?.owner ? `<button class="btn" id="addPerson">+ Person</button>` : ""}`)}
     ${s.err ? `<div class="err">${esc(s.err)}</div>` : ""}
     ${!d ? (s.err ? "" : `<div class="updated">Loading…</div>`) : `
+    <div id="schReq">${requestsHtml()}</div>
     <section class="card">
       <span class="hint paintHint">Tap a date to see who works, a box to change it. ${canMove ? "The dealers' hours are locked: drag a name onto another row and the two change places. " : ""}Drag a box onto a box to swap one day.</span>
       <div class="paintRow"><div class="paints">${[...SHIFT_HOURS.map(String), "X", ""].map((v) => `<button class="paint ${s.paint === v ? "on" : ""}" data-paint="${v}" style="--c:${v && v !== "X" ? shiftColor(v) : "#8d8a80"}">${v === "X" ? "Off" : v || "Clear"}</button>`).join("")}${d.mark ? `<span class="psep"></span>${Object.entries(MARKS).filter(([, x]) => x.away).map(([k, x]) => `<button class="paint ${s.paint === "m:" + k ? "on" : ""}" data-paint="m:${k}" style="--c:${x.c}">${x.name}</button>`).join("")}` : ""}</div>
@@ -2636,7 +2716,7 @@ function renderMonth() {
     </section>
     <div id="schedSum">${markSummary(days)}</div>`}
     ${s.modal ? schedModalHtml() : ""}`;
-  bindSchedHead(); showPub();
+  bindSchedHead(); showPub(); bindRequests();
   const scr = document.querySelector(".schedScroll");
   if (scr) {
     if (left != null) scr.scrollLeft = left;
@@ -2815,6 +2895,7 @@ function swapCells(m) {
 function schedModalHtml() {
   const s = schedOf(), m = s.modal, people = s.data.people;
   if (m.kind === "hours") return hoursModalHtml(m);
+  if (m.kind === "publish") return publishModalHtml(m);
   if (m.kind === "person") return `<div class="overlay"><div class="modal">
     <div class="mhead"><div class="mtitle">${m.id ? "Person" : "New person"}</div><button class="mclose" id="smClose">×</button></div>
     <label class="fld">Name<input id="pnName" value="${esc(m.name)}" maxlength="60" /></label>
@@ -2860,6 +2941,11 @@ function bindSchedModal() {
   const shut = () => { s.modal = null; renderMonth(); };
   by("smClose").onclick = shut;
   document.querySelector(".overlay").onclick = (e) => { if (e.target.classList.contains("overlay")) shut(); }; // no value back: false would cancel the click on a checkbox inside
+  if (m.kind === "publish") {
+    document.querySelectorAll("[data-tell]").forEach((b) => (b.onclick = () => { m.tell = b.dataset.tell; renderMonth(); }));
+    by("pubGo").onclick = () => publishMonth(m);
+    return;
+  }
   if (m.kind === "hours") {
     const send = async (body) => {
       try { await floor("POST", { venueId: state.venue, ...body }); await loadMonth(); toast("Saved"); if (state.view === "schedule" && s.mode === "month") renderMonth(); }
