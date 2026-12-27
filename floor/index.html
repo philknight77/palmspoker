@@ -3689,10 +3689,10 @@ function renderRota() {
         <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(r.from)} to ${hm(r.to)}">Fill the rota · ${hm(r.from)}</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${tables.includes(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameIn(r, n) || "Closed now")}">${n}</button>`).join("")}</div>
-      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : `<div class="hint">${r.day === rotaToday() ? "No table is open now. " : ""}Tap a number to write a table that is still closed.</div>`}
+      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : ""}
     </section>
     <section class="card" style="margin-top:16px">
-      <div class="cardHead"><h3>Rota</h3><span>tap a box and choose the table, or press Fill the rota: it writes the next change. Tap an hour to see who deals then${first.size ? ". DC = the table opens, the dealer goes to the dealer coordinator first" : ""}</span></div>
+      <div class="cardHead"><h3>Rota</h3></div>
       ${away.length ? `<div class="hint awayNote">Not coming: ${away.map((p) => `${esc(p.name)} <b style="color:${MARKS[r.mark.get(p.id).m].c}">${MARKS[r.mark.get(p.id).m].name}</b>`).join(", ")}</div>` : ""}
       ${tips.map((x, k) => `<div class="tip ${x.bad ? "bad" : ""}"><span>${x.html}</span>${x.btn ? `<button class="btn" data-tip="${k}">${x.btn}</button>` : ""}</div>`).join("")}
       ${!dealers.length ? `<div class="empty">No dealer has a shift on this day. Plan the month first, or add someone below.</div>` : ""}
