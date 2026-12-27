@@ -525,6 +525,7 @@
   .since input { color-scheme: dark; } .since b { display: block; padding: 11px 0; font-size: 16px; color: var(--gold); }
   .sched:not(.rota) tr[data-row] > th { white-space: nowrap; }
   .rowH { display: inline-block; box-sizing: border-box; width: 24px; margin-right: 7px; padding: 1px 0; border-radius: 6px; text-align: center; font-style: normal; font-size: 11px; font-weight: 700; color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+  .schPub { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; color: var(--sec); font-size: 12px; } .schPub .wait { color: var(--gold); }
   .dayBtn { display: block; width: 100%; border: 0; background: none; color: inherit; font: inherit; padding: 2px 0 4px; cursor: pointer; border-radius: 8px; }
   .dayBtn:hover { color: var(--gold); }
   .dayBtn:focus-visible { outline: 2px solid var(--gold); }
@@ -2569,6 +2570,33 @@ window.addEventListener("pointermove", dragMove);
 window.addEventListener("pointerup", () => dragEnd(true));
 window.addEventListener("pointercancel", () => dragEnd());
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.sched?.drag) dragEnd(); });
+// ── Publish (Leo, 27.12): the staff see the month in the app ("My schedule") as it was when the owner last pressed it ──
+function pubChanges() {
+  const d = schedOf().data, was = new Map(d.pub.cells.map((c) => [`${c.p}|${c.d}`, `${c.v || ""}|${c.m || ""}|${c.ot || ""}`])), keys = new Set([...was.keys(), ...d.cell.keys(), ...d.mark.keys()]);
+  let n = 0;
+  for (const k of keys) { const c = d.cell.get(k), x = d.mark.get(k); if ((was.get(k) || "||") !== `${c?.v || ""}|${x?.m || ""}|${x?.ot || ""}`) n++; }
+  return n;
+}
+function showPub() {
+  const s = schedOf(), d = s.data, el = document.getElementById("schPub"); if (!el) return;
+  if (!d || !("pub" in d) || !d.cell.size) { el.innerHTML = ""; return; }
+  const n = d.pub ? pubChanges() : 0, at = d.pub && new Date(d.pub.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const say = !d.pub ? "The staff do not see this month in the app yet" : n ? `${n} change${n === 1 ? "" : "s"} the staff do not see yet` : `In the app since ${at}`;
+  el.innerHTML = `<span class="${d.pub && !n ? "" : "wait"}">${say}</span>${d.owner && (!d.pub || n) ? `<button class="btn gold" id="schPublish" ${s.publishing ? "disabled" : ""}>Publish</button>` : ""}`;
+  if (document.getElementById("schPublish")) document.getElementById("schPublish").onclick = publishMonth;
+}
+async function publishMonth() {
+  const s = schedOf(), month = monthDays()[0]; if (s.publishing) return;
+  s.publishing = true; showPub();
+  try {
+    await flushShifts(); await s.ordering;
+    await floor("POST", { action: "sched-publish", venueId: state.venue, month });
+    toast(`${periodLabel("month", new Date(month + "T12:00"))} is in the app`);
+  } catch (e) { toast(`Not published: ${e.message}`); }
+  s.publishing = false;
+  await loadMonth();
+  if (state.view === "schedule" && s.mode === "month") renderMonth();
+}
 // the locked hour at the start of a dealer's row
 const rowTag = (id) => { const h = rowHour(id); return h ? `<i class="rowH" style="--c:${shiftColor(h)}" title="This row starts at ${h}:00. The hours are locked: drag the name onto another row to change them">${h}</i>` : ""; };
 function renderMonth() {
@@ -2580,7 +2608,7 @@ function renderMonth() {
   $app.innerHTML = `
     ${topbar("schedule")}
     ${schedHead(s, `<div class="pnav"><button class="round" id="mPrev" title="Before">‹</button><b>${esc(periodLabel("month", s.anchor))}</b><button class="round" id="mNext" title="After">›</button></div>`,
-      d?.owner ? `<button class="btn" id="addPerson" style="margin-left:auto">+ Person</button>` : "")}
+      `<span id="schPub" class="schPub"></span>${d?.owner ? `<button class="btn" id="addPerson">+ Person</button>` : ""}`)}
     ${s.err ? `<div class="err">${esc(s.err)}</div>` : ""}
     ${!d ? (s.err ? "" : `<div class="updated">Loading…</div>`) : `
     <section class="card">
@@ -2598,7 +2626,7 @@ function renderMonth() {
     </section>
     <div id="schedSum">${markSummary(days)}</div>`}
     ${s.modal ? schedModalHtml() : ""}`;
-  bindSchedHead();
+  bindSchedHead(); showPub();
   const scr = document.querySelector(".schedScroll");
   if (scr) {
     if (left != null) scr.scrollLeft = left;
@@ -2704,7 +2732,7 @@ function savedSoon() {
   if (tot) tot.innerHTML = monthTotals(monthDays());
   if (sum) sum.innerHTML = markSummary(monthDays());
   document.querySelectorAll("[data-work]").forEach((el) => { const x = rowSums(el.dataset.work, monthDays()), h = document.querySelector(`[data-hol="${el.dataset.work}"]`); el.textContent = x.work || "–"; if (h) h.textContent = x.hol || ""; });
-  lightDay();
+  lightDay(); showPub();
   clearTimeout(s.timer); s.timer = setTimeout(flushShifts, 700);
 }
 function writeMark(p, day, mark, ot) {
