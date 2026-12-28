@@ -1620,7 +1620,9 @@ const dealersFor = (tables) => Math.ceil((tables * 4) / 3);
 const CASH_COLOR = "#d19a1c";
 const ROOM_COLORS = ["#338ced", "#e24d8b", "#0aac23", "#9887ef", "#e76624", "#00a888", "#eb6263"];
 const HOUR = 3600000;
-const hm = (ms) => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+// kept once worked out: with 40 dealers the rota writes the same hours some thousands of times
+const hmSeen = new Map();
+const hm = (ms) => { if (typeof ms !== "number") return new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); let v = hmSeen.get(ms); if (v == null) { if (hmSeen.size > 5000) hmSeen.clear(); hmSeen.set(ms, (v = new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }))); } return v; };
 const nTables = (n) => `${n} table${n === 1 ? "" : "s"}`;
 const nDealers = (n) => `${n} dealer${n === 1 ? "" : "s"}`;
 
@@ -3412,7 +3414,8 @@ function cheapest(cost) {
 // 0 = the longest ago or never, 1 = the table dealt last. Staying at a table, or going back to it after a break (27.12), costs more
 // still: only when there is no other way. TOUR heavier than this would cost the equal work (tried on 260 nights)
 // (up to 40 minutes at one table there is no push yet: when they change every 20 a second turn there costs little)
-const TOUR = 2, STAY = 25, STAY40 = 4, BACK = 3, AT_ONE = 40 * 60000;
+// REST: who comes from a break deals before anybody deals a second turn in a row (no double breaks, Leo, 28.12; 5 to 40 gave the same)
+const REST = 10, TOUR = 2, STAY = 25, STAY40 = 4, BACK = 3, AT_ONE = 40 * 60000;
 function tourOf(x, t, mine) {
   const w = x.when.get(t), o = mine.filter((u) => u !== t); if (w == null || !o.length) return 0;
   return o.filter((u) => (x.when.get(u) ?? -1) < w).length / o.length;
@@ -3446,8 +3449,9 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
   for (let i = from; i < end; i++) {
     const c = cols[i], len = c.z - c.a, set = (i === from && fix) || new Map();
     const here = dealers.filter((d) => d.from <= c.a && d.to >= c.z), kept = (d) => !set.has(d.id) && isNote(cells.get(`${d.id}|${i}`)), free = here.filter((d) => !set.has(d.id) && !kept(d));
-    // a table without a game gets nobody (Leo, 28.12), unless the floor asked for a dealer there (idle.send)
-    const none = (t) => idle(t, c), open = tables.filter((t) => ![...set.values()].includes(t) && (!none(t) || idle.send?.has(t)));
+    // to a table without a game goes only somebody who would rest a second turn in a row: no double breaks (Leo, 28.12). When the
+    // floor asked for a dealer there (idle.send) somebody always goes
+    const none = (t) => idle(t, c), only = (t) => none(t) && !idle.send?.has(t), open = tables.filter((t) => ![...set.values()].includes(t));
     // the higher, the sooner to rest
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
     const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
@@ -3456,11 +3460,12 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t) && !none(t))]));
     // With an empty table there are more people than games: from a game, and from the empty table too, straight to the break;
     // nobody deals two turns in a row (Leo, 28.12). A dealer asked for at the empty table: of those who rested, whoever dealt more
-    const was = satBefore(cols, cells, dealers, i), sat = (d) => { const t = was.get(d.id); return t != null && none(t) && !idle.send?.has(t); }, spare = tables.some(none);
+    const was = satBefore(cols, cells, dealers, i), sat = (d) => { const t = was.get(d.id); return t != null && only(t); }, spare = tables.some(none);
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : none(t) ? 0.3 * tired(x) + (x.last != null ? 30 : 0) + (2 * x.up) / len : (spare && x.last != null ? 500 : sat(d) ? 250 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
+      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) || (only(t) && (was.has(d.id) || x.up > 0)) ? NO * 10 : none(t) ? 0.3 * tired(x) + (2 * x.wait) / len + (x.last != null ? 30 : 0) + (2 * x.up) / len : (x.last != null ? (spare ? 500 : REST) : sat(d) ? 250 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
-      ...open.map(() => (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
+      // (100 = less than what it costs to take anybody from a game or back from the empty table)
+      ...open.map(() => only(t) ? 100 + open.length - k : (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
     // the cheapest one without a circle: each way to break the circle is tried, the best first
     const row = new Map(free.map((d, j) => [d.id, j]));
     const solve = (ban) => { const m = ban.length ? cost.map((r) => [...r]) : cost; for (const [k, j] of ban) m[k][j] = NO * 10; const g = cheapest(m); return { ban, g, sum: g.reduce((a, j, k) => a + m[k][j], 0) }; };
@@ -3493,6 +3498,8 @@ function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER, pair
   // no game stops for it, and with an empty table open nobody gets two turns in a row
   const fine = (hi, lo, i, t) => {
     const to = (j) => (p) => (j === i && p === hi.id ? "B" : j === i && p === lo.id ? t : cells.get(`${p}|${j}`)), plays = (j) => { const v = at(lo, j); return typeof v === "number" && !!cols[j] && !idle(v, cols[j]); };
+    // no second break in a row for one, while the other deals twice in a row (Leo, 28.12); only three turns apart it is worth it
+    if (over(hi) - over(lo) < 3 * (cols[i].z - cols[i].a) - 1000 && [i - 1, i + 1].some((j) => at(hi, j) === "B" && plays(j))) return false;
     const p0 = cols[i - 1] ? at(lo, i - 1) : null; if (typeof p0 === "number" && idle(p0, cols[i - 1]) && !idle.send?.has(p0)) return false; // from the empty table: on break
     if (idle(t, cols[i]) || (idle.tables?.some((t) => idle(t, cols[i])) && (plays(i - 1) || plays(i + 1)))) return false;
     if (pushLoop(satBefore(cols, cells, dealers, i), to(i), (x) => idle(x, cols[i]))) return false;
@@ -3839,7 +3846,6 @@ function planRota(r, fill) {
   rotaHours(r);
   const tables = rotaTables(r), a = r.cols.findIndex((c) => c.a === r.from);
   if (fill && !tables.length) return toast("No table is open. Choose a number first");
-  if (fill && a >= 0) { const idle = idleOf(r); if (tables.every((t) => idle(t, r.cols[a]) && !idle.send?.has(t))) return toast("No table has players yet. Put the players in under Tables, or tap \"no dealer\" to send one"); }
   if (a < 0 || (r.day === rotaToday() && nextChange(r) < 0)) return toast("The day of the rota is over");
   // a push is due: Fill does it at once, in the turn that is running (Leo, 27.12)
   const push = fill ? pushTip(r) : null, c = push && r.cols[push.i];
@@ -4033,7 +4039,8 @@ function rotaTips(r, dealers, tables, shut) {
   if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= 2 * turn - 1000) {
     const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half, idle, (a, b) => list.includes(a) && list.includes(b) && same(a, b)), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
     const done = nx >= 0 && at(hi, nx) === "B" && dealers.some((d) => typeof at(d, nx) === "number");
-    if (x || !done) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { keepRota(r, `T${x.t} to ${x.lo.name}`); r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
+    // beside an empty table Fill gives no double break to even it out: nothing to do, nothing to say
+    if (x || (!done && !tables.some((t) => nx >= 0 && idle(t, r.cols[nx])))) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { keepRota(r, `T${x.t} to ${x.lo.name}`); r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
   }
   // too long without a break while someone who deals that game rests
   for (const d of live) {
@@ -4091,7 +4098,7 @@ function renderRota() {
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end) || (d.h == null && r.notes[outKey(d.id)])) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
   if (stuck.length) tips.unshift({ bad: true, html: `${stuck.map((d) => `<b>${esc(d.name)}</b> ${d.away ? "is not coming" : `${d.to > now ? "leaves" : "left"} at ${hm(d.to)}`}`).join(", ")} and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
   const who = r.who && dealers.find((d) => d.id === r.who && !d.away);
-  const sendBtn = (n) => !isEmpty(r, n) ? "" : `<button class="tgS ${idle.send?.has(n) ? "on" : ""}" data-send="${n}" title="T${n} has no players under Tables. Tap to ${idle.send?.has(n) ? "send nobody there" : "send a dealer there all the same"}">${idle.send?.has(n) ? "dealer goes there" : "no players · no dealer"}</button>`;
+  const sendBtn = (n) => !isEmpty(r, n) ? "" : `<button class="tgS ${idle.send?.has(n) ? "on" : ""}" data-send="${n}" title="T${n} has no players under Tables. ${idle.send?.has(n) ? "There is always a dealer there. Tap to send only somebody who would have two breaks in a row" : "Only somebody who would have two breaks in a row goes there. Tap to always have a dealer there"}">${idle.send?.has(n) ? "always a dealer" : "no players yet"}</button>`;
   $app.innerHTML = `
     ${topbar("schedule")}
     ${schedHead(s, `<div class="pnav"><button class="round" id="qPrev" title="The day before">‹</button><b>${esc(longDay(r.day))}</b><button class="round" id="qNext" title="The day after">›</button></div>${r.day === rotaToday() ? "" : `<button class="btn" id="qToday">Today</button>`}`,
