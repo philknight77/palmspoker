@@ -607,7 +607,7 @@
   .tp.on { background: var(--goldGrad); border-color: transparent; color: var(--ink); }
   .tgames { display: flex; flex-wrap: wrap; gap: 8px; }
   .tg { display: inline-flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 6px 10px; font-size: 12px; color: var(--sec); min-height: 36px; }
-  .tg b { color: var(--gold); }
+  .tg b { color: var(--gold); } .tgE { font-style: normal; color: #ffb4a0; font-weight: 700; }
   button.tg { border: 1px dashed #8a6a2c; font-family: inherit; cursor: pointer; } button.tg:hover { color: var(--text); }
   .tip { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,154,92,.35); background: rgba(255,154,92,.08); color: #ffc9a3; font-size: 13px; line-height: 1.5; }
   .tip b { color: #ffe3cf; } .tip .btn { flex: none; } .tip.bad { border-color: rgba(255,110,100,.4); background: rgba(255,90,80,.09); color: #ffb9b2; }
@@ -3370,24 +3370,27 @@ const LONG_RUN = 90 * 60000;
 // A box of the rota: a number = that table, "B" = a break, any other text = something else written by hand (Leo, 28.12: "chip count").
 // That is work, not a break; the text stays where it was written, and Fill gives that person no table then
 const isNote = (v) => typeof v === "string" && v !== "B", busy = (v) => typeof v === "number" || isNote(v);
-const newShare = (dealers) => new Map(dealers.map((d) => [d.id, { all: 0, rest: 0, over: 0, run: 0, off: 0, dbl: 0, last: null, seen: false, when: new Map() }]));
-function shareStep(st, cols, i, dealers, cells) {
-  const c = cols[i], len = c.z - c.a, at = (d) => cells.get(`${d.id}|${i}`), works = (d) => busy(at(d));
+const newShare = (dealers) => new Map(dealers.map((d) => [d.id, { all: 0, rest: 0, over: 0, run: 0, off: 0, dbl: 0, wait: 0, up: 0, one: 0, last: null, seen: false, when: new Map() }]));
+// idle(t, c) = a table with no players in that stretch: whoever sits there neither deals nor rests
+const NEVER = () => false;
+function shareStep(st, cols, i, dealers, cells, idle = NEVER) {
+  const c = cols[i], len = c.z - c.a, at = (d) => cells.get(`${d.id}|${i}`), waits = (d) => typeof at(d) === "number" && idle(at(d), c), works = (d) => busy(at(d)) && !waits(d);
   for (const d of dealers) if (at(d) != null) st.get(d.id).seen = true;
   const n = dealers.filter(works).length;
   // someone added by hand has no hours: counts from the first box
-  const here = n ? dealers.filter((d) => works(d) || (d.from <= c.a && d.to >= c.z && (d.h !== null || d.came || st.get(d.id).seen))) : [];
+  const here = n ? dealers.filter((d) => works(d) || waits(d) || (d.from <= c.a && d.to >= c.z && (d.h !== null || d.came || st.get(d.id).seen))) : [];
   for (const d of dealers) {
     const x = st.get(d.id);
-    if (!here.includes(d)) { x.run = 0; x.off = 0; x.last = null; continue; }
-    x.over -= (len * n) / here.length;
-    if (works(d)) { x.over += len; x.run += len; x.off = 0; if (isNote(at(d))) x.last = null; else { x.all += len; x.last = x.prev = at(d); x.when.set(at(d), i); } }
+    if (!here.includes(d)) { x.run = 0; x.off = 0; x.up = 0; x.last = null; continue; }
+    x.over -= (len * n) / here.length; x.up = works(d) || waits(d) ? x.up + len : 0;
+    if (waits(d)) { x.wait += len; x.run = 0; x.off = 0; x.last = null; }
+    else if (works(d)) { x.over += len; x.run += len; x.off = 0; if (isNote(at(d))) x.last = null; else { x.all += len; x.one = x.last === at(d) ? x.one + len : len; x.last = x.prev = at(d); x.when.set(at(d), i); } }
     else { x.rest += len; x.run = 0; x.last = null; if (++x.off === 2) x.dbl++; }
   }
 }
-function rotaShare(cols, cells, dealers, end = cols.length, skip) {
+function rotaShare(cols, cells, dealers, end = cols.length, skip, idle) {
   const st = newShare(dealers);
-  for (let i = 0; i < end; i++) if (!skip?.(i)) shareStep(st, cols, i, dealers, cells);
+  for (let i = 0; i < end; i++) if (!skip?.(i)) shareStep(st, cols, i, dealers, cells, idle);
   return st;
 }
 // the cheapest way to give every row its own column (rows <= columns)
@@ -3409,16 +3412,38 @@ function cheapest(cost) {
 // Through all the tables before coming back to one (Leo, 28.12: 3, 6, 8, 11 and only then 3 again), of those the dealer can deal.
 // 0 = the longest ago or never, 1 = the table dealt last. Staying at a table, or going back to it after a break (27.12), costs more
 // still: only when there is no other way. TOUR heavier than this would cost the equal work (tried on 260 nights)
-const TOUR = 2, STAY = 4, BACK = 3;
+// (up to 40 minutes at one table there is no push yet: when they change every 20 a second turn there costs little)
+const TOUR = 2, STAY = 25, STAY40 = 4, BACK = 3, AT_ONE = 40 * 60000;
 function tourOf(x, t, mine) {
   const w = x.when.get(t), o = mine.filter((u) => u !== t); if (w == null || !o.length) return 0;
   return o.filter((u) => (x.when.get(u) ?? -1) < w).length / o.length;
 }
 // the table someone left for the break that ends at box i
 function leftAt(r, p, i) { let j = i - 1; while (j >= 0 && typeof r.cells.get(`${p}|${j}`) !== "number") j--; return j >= 0 && j < i - 1 ? r.cells.get(`${p}|${j}`) : null; }
+// A push starts with somebody who is free: he comes, and only then the one he relieves can go to the next table. T3 to T8 and
+// T8 to T3 (or a circle of more tables) would stop a game: never (Leo, 28.12).
+// Who sits where when box i begins; a turn that nobody wrote is not a break, for 2 hours they are still there
+function satBefore(cols, cells, dealers, i) {
+  const out = new Map();
+  for (let j = i - 1; j >= 0 && cols[i].a - cols[j].z <= 2 * HOUR; j--) {
+    let any = false;
+    for (const d of dealers) { const v = cells.get(`${d.id}|${j}`); if (v != null) any = true; if (typeof v === "number") out.set(d.id, v); }
+    if (any) break;
+  }
+  return out;
+}
+// the people of such a circle, or null. to(id) = where they go; a table with no players can be left at once
+function pushLoop(was, to, empty) {
+  const sits = new Map([...was].map(([p, t]) => [t, p]));
+  for (const p0 of was.keys()) for (let p = p0, path = []; p && path.length <= was.size;) {
+    const t = to(p); if (typeof t !== "number" || t === was.get(p) || empty(was.get(p))) break;
+    path.push(p); p = sits.get(t); if (p === p0) return path;
+  }
+  return null;
+}
 // Who deals where in each stretch. can(d, t) = knows the game of the table; fix = who goes where in the first stretch.
-function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = () => true, fix = null) {
-  const st = rotaShare(cols, cells, dealers, from), NO = 1e6;
+function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = () => true, fix = null, idle = NEVER) {
+  const st = rotaShare(cols, cells, dealers, from, null, idle), NO = 1e6;
   for (let i = from; i < end; i++) {
     const c = cols[i], len = c.z - c.a, set = (i === from && fix) || new Map();
     const here = dealers.filter((d) => d.from <= c.a && d.to >= c.z), kept = (d) => !set.has(d.id) && isNote(cells.get(`${d.id}|${i}`)), free = here.filter((d) => !set.has(d.id) && !kept(d)), open = tables.filter((t) => ![...set.values()].includes(t));
@@ -3428,34 +3453,56 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     // the next number after the last table, so that everybody goes round the same way
     const next = (x, t) => { const p = tables.indexOf(x.prev); return p < 0 ? 0 : ((tables.indexOf(t) - p - 1 + tables.length) % tables.length) / tables.length; };
     const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t))]));
+    // With an empty table open there are more people than games: from a game straight to the break, nobody deals two turns in a
+    // row (Leo, 28.12). To the empty table goes, of those who rested, whoever dealt more; from a game only when nobody else is left
+    const none = (t) => idle(t, c), spare = tables.some(none);
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? STAY : x.prev === t ? BACK : 0); }),
+      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : none(t) ? 0.3 * tired(x) + (x.last != null ? 30 : 0) + (2 * x.up) / len : (spare && x.last != null ? 500 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
-      ...open.map(() => NO + (open.length - k) * 5000)]);
-    const got = cheapest(cost);
+      ...open.map(() => (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
+    // the cheapest one without a circle: each way to break the circle is tried, the best first
+    const was = satBefore(cols, cells, dealers, i), row = new Map(free.map((d, j) => [d.id, j]));
+    const solve = (ban) => { const m = ban.length ? cost.map((r) => [...r]) : cost; for (const [k, j] of ban) m[k][j] = NO * 10; const g = cheapest(m); return { ban, g, sum: g.reduce((a, j, k) => a + m[k][j], 0) }; };
+    const goes = (g) => { const by = new Map(set); g.forEach((j, k) => { if (j >= 0 && j < free.length) by.set(free[j].id, open[k]); }); return (p) => by.get(p); };
+    let got = null;
+    for (let list = [solve([])], n = 0; !got; n++) {
+      list.sort((a, b) => a.sum - b.sum); const s = list.shift(), to = goes(s.g), loop = pushLoop(was, to, none);
+      if (!loop) got = s.g;
+      else if (n < 150 && loop.some((p) => row.has(p))) for (const p of loop) { if (row.has(p)) list.push(solve([...s.ban, [open.indexOf(to(p)), row.get(p)]])); }
+      // too many ways: the people of the circle stay where they are
+      else { got = s.g; for (let l = loop, q = 0; l && q < 30; q++) { for (const p of l) if (row.has(p) && open.includes(was.get(p))) got[open.indexOf(was.get(p))] = row.get(p); l = pushLoop(was, goes(got), none); } }
+    }
     for (const d of dealers) if (!kept(d)) cells.delete(`${d.id}|${i}`);
     for (const d of here) if (!kept(d)) cells.set(`${d.id}|${i}`, set.get(d.id) ?? "B");
     got.forEach((j, k) => { if (j >= 0 && j < free.length) cells.set(`${free[j].id}|${i}`, open[k]); });
-    shareStep(st, cols, i, dealers, cells);
+    shareStep(st, cols, i, dealers, cells, idle);
   }
   // two turns or more between two people still: they change one box
-  for (let n = 0, x; n < 60 && (x = evenSwap(cols, cells, dealers, fix ? from + 1 : from, end, can)); n++) { cells.set(`${x.hi.id}|${x.i}`, "B"); cells.set(`${x.lo.id}|${x.i}`, x.t); }
+  for (let n = 0, x; n < 60 && (x = evenSwap(cols, cells, dealers, fix ? from + 1 : from, end, can, null, idle)); n++) { cells.set(`${x.hi.id}|${x.i}`, "B"); cells.set(`${x.lo.id}|${x.i}`, x.t); }
   return cells;
 }
 // one box that whoever dealt too much (hi) can give to whoever rested too much (lo); null = nobody is two turns apart, or there is no such box
-function evenSwap(cols, cells, dealers, from, end, can, skip) {
-  const st = rotaShare(cols, cells, dealers, cols.length, skip), over = (d) => st.get(d.id).over, at = (d, i) => cells.get(`${d.id}|${i}`);
+function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER) {
+  const st = rotaShare(cols, cells, dealers, cols.length, skip, idle), over = (d) => st.get(d.id).over, at = (d, i) => cells.get(`${d.id}|${i}`);
   const list = [...dealers].sort((a, b) => over(b) - over(a));
   const run = (d, i) => { let t = cols[i].z - cols[i].a; for (const s of [-1, 1]) for (let j = i + s; j >= 0 && j < cols.length && busy(at(d, j)); j += s) t += cols[j].z - cols[j].a; return t; };
   // the table before or after this box, over the breaks between
   const near = (d, i, s) => { for (let j = i + s; j >= 0 && j < cols.length; j += s) if (typeof at(d, j) === "number") return at(d, j); };
   const back = (hi, lo, i, t) => near(lo, i, -1) === t || near(lo, i, 1) === t || (typeof near(hi, i, -1) === "number" && near(hi, i, -1) === near(hi, i, 1));
+  // no game stops for it, and with an empty table open nobody gets two turns in a row
+  const fine = (hi, lo, i, t) => {
+    const to = (j) => (p) => (j === i && p === hi.id ? "B" : j === i && p === lo.id ? t : cells.get(`${p}|${j}`)), plays = (j) => { const v = at(lo, j); return typeof v === "number" && !!cols[j] && !idle(v, cols[j]); };
+    if (idle(t, cols[i]) || ([...cells].some(([k, v]) => typeof v === "number" && Number(k.split("|")[1]) === i && idle(v, cols[i])) && (plays(i - 1) || plays(i + 1)))) return false;
+    if (pushLoop(satBefore(cols, cells, dealers, i), to(i), (x) => idle(x, cols[i]))) return false;
+    const was = new Map(dealers.map((d) => [d.id, to(i)(d.id)]).filter(([, v]) => typeof v === "number"));
+    return !cols[i + 1] || !pushLoop(was, to(i + 1), (x) => idle(x, cols[i + 1]));
+  };
   for (const loose of [false, true]) for (const most of [LONG_RUN, LONG_RUN + HOUR / 2]) for (const hi of list) for (const lo of [...list].reverse()) {
     if (over(hi) - over(lo) <= 0) break;
     for (let i = Math.max(0, from); i < end; i++) {
       const c = cols[i], t = at(hi, i);
       if (over(hi) - over(lo) < 2 * (c.z - c.a) - 1000 || skip?.(i)) continue;
-      if (typeof t !== "number" || busy(at(lo, i)) || !(lo.from <= c.a && lo.to >= c.z) || !can(lo, t) || at(lo, i - 1) === t || at(lo, i + 1) === t || run(lo, i) > most + 1000 || (!loose && back(hi, lo, i, t))) continue;
+      if (typeof t !== "number" || busy(at(lo, i)) || !(lo.from <= c.a && lo.to >= c.z) || !can(lo, t) || at(lo, i - 1) === t || at(lo, i + 1) === t || run(lo, i) > most + 1000 || (!loose && back(hi, lo, i, t)) || !fine(hi, lo, i, t)) continue;
       return { i, hi, lo, t };
     }
   }
@@ -3486,6 +3533,18 @@ const durText = (ms) => { const m = Math.round(ms / 60000), h = Math.floor(m / 6
 // the tables of the rota (Leo, 27.12): today the ones open now, by themselves; a closed one only when its number
 // is tapped (hand), and an open one can be taken off (off). Another day has only the tapped ones
 const openNow = () => [...new Set([...state.tables.filter((t) => t.is_running && t.table_no > 0).map((t) => t.table_no), ...(state.tourneys || []).flatMap((t) => [...t.byTable.keys()]).filter((n) => n > 0 && n < 100)])];
+// An open cash table with 0 players under Tables has no game yet. When it was so is kept on this computer (a = since, z = last seen so)
+const isEmpty = (no) => { const t = runningAt(no); return !!t && !(t.seats_taken > 0) && !tourneyAt(no); };
+function idleOf(r) {
+  if (r.day !== rotaToday()) return NEVER;
+  const key = `palms-rota-empty:${state.venue}`, now = Date.now(); let log = {}; try { log = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+  for (const n of openNow()) { const e = log[n]; if (!isEmpty(n)) { if (e) e.done = true; } else if (!e || e.done || now - e.z > 3 * HOUR) log[n] = { a: now, z: now }; else e.z = now; }
+  for (const n in log) if (now - log[n].z > 24 * HOUR) delete log[n];
+  try { localStorage.setItem(key, JSON.stringify(log)); } catch {}
+  return (t, c) => { const e = log[t], mid = (c.a + c.z) / 2; return isEmpty(t) ? c.z > now || mid >= e.a : !!e && mid >= e.a && mid <= e.z; };
+}
+// how long ago a game was still missing there: the time before it is not dealing
+const gameSince = (r, t) => { let e; try { e = (JSON.parse(localStorage.getItem(`palms-rota-empty:${state.venue}`)) || {})[t]; } catch {} return Math.max(r.since?.[t] || 0, e?.z || 0); };
 function rotaTables(r) {
   const open = r.day === rotaToday() ? openNow() : [];
   // chosen in advance and open by now: from here on it goes when it closes
@@ -3731,7 +3790,7 @@ async function setCame(r, p, at, { undo, gives } = {}) {
 // the shifts begin while the page stands open: who has started lights up
 // and a table that opens or closes comes in or goes out by itself
 // the tables and what is played there: also a game that changes is shown by itself
-const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}`).join("|");
+const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}${r.day === rotaToday() && isEmpty(n) ? " 0" : ""}`).join("|");
 async function rotaTick() {
   const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.who && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
@@ -3775,7 +3834,7 @@ function planRota(r, fill) {
   // a push is due: Fill does it at once, in the turn that is running (Leo, 27.12)
   const push = fill ? pushTip(r) : null, c = push && r.cols[push.i];
   if (push?.moves && !push.soon) { keepRota(r, `Push ${hm(c.a)}`); r.cells = push.moves.cells; toast(`Push: filled ${hm(c.a)}–${hm(c.z)}`); }
-  else if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
+  else if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r), null, idleOf(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
   else {
     // what has begun stays, everything ahead goes
     const gone = [...r.cells.keys()].filter((k) => r.day !== rotaToday() || Number(k.split("|")[1]) >= a); if (!gone.length) return toast("Nothing is written ahead");
@@ -3789,7 +3848,7 @@ function shareAgain(r, fix) {
   const a = r.day === rotaToday() ? nextChange(r) : Math.min(...[...r.cells.keys()].map((k) => Number(k.split("|")[1])), r.cols.length), tables = rotaTables(r); if (a < 0 || a >= r.cols.length) return;
   keepRota(r, "tables shared again");
   const z = Math.max(lastWritten(r) + 1, a + 1);
-  if (tables.length) fillRota(r.cols, a, tables, rotaDealers(r), r.cells, z, canDeal(r), fix);
+  if (tables.length) fillRota(r.cols, a, tables, rotaDealers(r), r.cells, z, canDeal(r), fix, idleOf(r));
   else for (const k of [...r.cells.keys()]) if (Number(k.split("|")[1]) >= a) r.cells.delete(k);
   r.sent = null; saveDraft(r); renderRota();
 }
@@ -3797,11 +3856,11 @@ function shareAgain(r, fix) {
 function closedAdvice(r) {
   if (r.day !== rotaToday() || !r.people) return [];
   const now = Date.now(), i = r.cols.findIndex((c) => c.a <= now && c.z > now), next = r.cols[i + 1]; if (i < 0 || !next) return [];
-  const dealers = rotaDealers(r), tables = rotaTables(r), st = rotaShare(r.cols, r.cells, dealers, i + 1), can = canDeal(r), turn = r.every * 60000, used = new Set(), out = [];
+  const dealers = rotaDealers(r), tables = rotaTables(r), idle = idleOf(r), st = rotaShare(r.cols, r.cells, dealers, i + 1, null, idle), can = canDeal(r), turn = r.every * 60000, used = new Set(), out = [];
   const at = (d, j) => r.cells.get(`${d.id}|${j}`), over = (d) => st.get(d.id).over;
   for (const x of dealers.filter((d) => typeof at(d, i) === "number" && !tables.includes(at(d, i)) && !r.off.has(at(d, i)) && d.to >= next.z && !isNote(at(d, i + 1))).sort((a, b) => over(a) - over(b))) {
     // whoever rests at the next change anyway needs nobody
-    const y = dealers.filter((d) => !used.has(d.id) && tables.includes(at(d, i)) && at(d, i + 1) !== "B" && !isNote(at(d, i + 1)) && can(x, at(d, i)) && over(d) - over(x) >= turn - 1000).sort((a, b) => over(b) - over(a))[0];
+    const y = dealers.filter((d) => !used.has(d.id) && tables.includes(at(d, i)) && !idle(at(d, i), r.cols[i]) && at(d, i + 1) !== "B" && !isNote(at(d, i + 1)) && can(x, at(d, i)) && over(d) - over(x) >= turn - 1000).sort((a, b) => over(b) - over(a))[0];
     if (y) { used.add(y.id); out.push({ x, y, t: at(x, i), to: at(y, i), at: next.a, mine: st.get(x.id).all, theirs: st.get(y.id).all }); }
   }
   return out;
@@ -3822,42 +3881,51 @@ function whoSits(r, now) {
   return out;
 }
 function pushesNow(r, now = Date.now()) {
-  const dealers = r.people ? rotaDealers(r) : [], can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
-  for (const { d, t, i, j } of whoSits(r, now)) {
+  const dealers = r.people ? rotaDealers(r) : [], can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [], idle = idleOf(r), sits = whoSits(r, now).filter((s) => !idle(s.t, r.cols[s.i]));
+  // it begins with somebody free, who takes that table or the table of the one who takes it
+  const free = dealers.filter((x) => !x.away && x.from <= now && x.to > now && !sits.some((s) => s.d.id === x.id) && !(sits.length && isNote(at(x, sits[0].i))));
+  const comes = (d, t) => free.some((x) => x.id !== d.id && can(x, t)) || sits.some((y) => y.t !== t && y.d.to > now && can(y.d, t) && free.some((x) => can(x, y.t)));
+  for (const { d, t, i, j } of sits) {
     const nx = at(d, i + 1); if (pushSoon(r, i, now) && nx != null && nx !== t && dealers.some((x) => at(x, i + 1) === t)) continue; // written already
     let k = j; while (at(d, k - 1) === t) k--;
-    const time = now - Math.max(r.cols[k].a, r.since?.[t] || 0);
-    // alone on shift there is nobody to push with
-    if (time > pushAfter(r) + 60000 && dealers.some((x) => x.id !== d.id && !x.away && x.from <= now && x.to > now && can(x, t))) out.push({ d, t, i, time, open: at(d, i) == null });
+    const time = now - Math.max(r.cols[k].a, gameSince(r, t));
+    if (time > pushAfter(r) + 60000 && comes(d, t)) out.push({ d, t, i, time, open: at(d, i) == null });
   }
   return out;
 }
 // who goes where: the whole turn when it is not written yet, otherwise only the people concerned: they go to another table, on
 // break only after 1:30 without one. null = nobody can
 function pushMoves(r, list) {
-  const i = list[0].i, c = r.cols[i], dealers = rotaDealers(r), tables = rotaTables(r), can = canDeal(r), cells = new Map(r.cells), at = (d) => cells.get(`${d.id}|${i}`);
-  if (!dealers.some((d) => typeof at(d) === "number")) return { whole: true, cells: fillRota(r.cols, i, tables, dealers, cells, i + 1, can) };
-  const st = rotaShare(r.cols, r.cells, dealers, i + 1), over = (d) => st.get(d.id).over, on = dealers.filter((d) => !d.away && d.from <= Date.now() && d.to >= c.z), put = (d, v) => cells.set(`${d.id}|${i}`, v); let done = 0;
+  const i = list[0].i, c = r.cols[i], dealers = rotaDealers(r), tables = rotaTables(r), can = canDeal(r), idle = idleOf(r), none = (t) => idle(t, c), cells = new Map(r.cells), at = (d) => cells.get(`${d.id}|${i}`);
+  if (!dealers.some((d) => typeof at(d) === "number")) return { whole: true, cells: fillRota(r.cols, i, tables, dealers, cells, i + 1, can, null, idle) };
+  const st = rotaShare(r.cols, r.cells, dealers, i + 1, null, idle), over = (d) => st.get(d.id).over, on = dealers.filter((d) => !d.away && d.from <= Date.now() && d.to >= c.z), put = (d, v) => cells.set(`${d.id}|${i}`, v); let done = 0;
   const mine = (d) => tables.filter((t) => can(d, t));
   for (const { d, t } of list) put(d, t);
   for (const { d, t } of list) {
     if (at(d) !== t) { done++; continue; } // moved by the one before
     const stays = on.some((x) => x.id === d.id), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x.id !== d.id && !busy(at(x)) && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
+    // nobody rests, but somebody sits at a table without a game: the two change, no game stops
+    const waits = rest || on.find((x) => x.id !== d.id && typeof at(x) === "number" && tables.includes(at(x)) && none(at(x)) && can(x, t));
     // the one who dealt most rests, and rather at a table the pushed dealer has not been at for long
     const fit = (y) => over(y) / (c.z - c.a) - TOUR * tourOf(st.get(d.id), at(y), mine(d));
-    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => fit(b) - fit(a));
+    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && !none(at(y)) && can(d, at(y))).sort((a, b) => fit(b) - fit(a));
     if (rest) {
-      const y = stays && others[0];
+      const y = stays && !tables.some(none) && others[0]; // with an empty table open: straight to the break
       if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
       put(rest, t); done++;
-    } else { const y = stays && others.find((x) => can(x, t)); if (y) { put(d, at(y)); put(y, t); done++; } }
+    } else if (waits) { const u = at(waits); put(waits, t); put(d, stays && can(d, u) ? u : "B"); done++; }
+    else {
+      // who rests does not deal this game: he takes the table of somebody who does, and that one comes here
+      const off = on.filter((x) => x.id !== d.id && !busy(at(x))).sort((a, b) => over(a) - over(b));
+      for (const y of on) { const u = at(y), x = y.id !== d.id && typeof u === "number" && u !== t && tables.includes(u) && can(y, t) && off.find((o) => can(o, u)); if (x) { put(x, u); put(y, t); put(d, "B"); done++; break; } }
+    }
   }
   return done ? { whole: false, cells } : null;
 }
 function pushTip(r) {
   const list = pushesNow(r); if (!list.length) return null;
   const now = Date.now(), soon = pushSoon(r, list[0].i, now), i = list[0].i + (soon ? 1 : 0), dealers = rotaDealers(r), long = list.length > 3;
-  const m = soon ? { whole: true, cells: fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r)) } : pushMoves(r, list), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
+  const m = soon ? { whole: true, cells: fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r), null, idleOf(r)) } : pushMoves(r, list), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
   const to = (d) => { const v = m.cells.get(`${d.id}|${i}`); return typeof v === "number" ? `goes to T${v}` : "goes on break"; };
   const line = ({ d, t, time }) => { const x = m && dealers.find((o) => o.id !== d.id && m.cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
   const also = m && !m.whole ? dealers.filter((o) => !list.some((p) => p.d.id === o.id) && !list.some((p) => m.cells.get(`${o.id}|${i}`) === p.t) && m.cells.get(`${o.id}|${i}`) !== r.cells.get(`${o.id}|${i}`)).map((o) => `${esc(o.name)} ${to(o)}.`).join(" ") : "";
@@ -3866,14 +3934,14 @@ function pushTip(r) {
 }
 // everybody deals and nobody can go on break (Leo, 27.12): said from 1:30 without one, with who comes next. Not for one dealer alone
 function breakTip(r, now = Date.now()) {
-  const sits = whoSits(r, now); if (sits.length < 2) return null;
+  const idle = idleOf(r), sits = whoSits(r, now).filter((s) => !idle(s.t, r.cols[s.i])); if (sits.length < 2) return null;
   const dealers = rotaDealers(r), can = canDeal(r), at = (d, j) => r.cells.get(`${d.id}|${j}`);
   const empty = (k) => !dealers.some((x) => at(x, k) != null), free = dealers.filter((x) => !x.away && x.from <= now && x.to > now && !sits.some((s) => s.d.id === x.id) && !isNote(at(x, sits[0].i)));
   const list = [];
   for (const { d, t, i, j } of sits) {
     // a turn that was not written is not a break, but after 2 hours of nothing nobody knows
     let k = j; for (let q = j - 1; q >= 0 && r.cols[k].a - r.cols[q].z <= 2 * HOUR && (busy(at(d, q)) || empty(q)); q--) if (busy(at(d, q))) k = q;
-    const run = now - Math.max(r.cols[k].a, r.since?.[at(d, k)] || 0);
+    const run = now - Math.max(r.cols[k].a, gameSince(r, at(d, k)));
     if (run >= LONG_RUN && at(d, i + 1) !== "B" && !free.some((x) => can(x, t))) list.push({ d, run });
   }
   if (!list.length) return null;
@@ -3926,7 +3994,13 @@ async function tellClosed(no) {
 // what the supervisor should know about the rota as it is written: text, and a button when there is one thing to press
 function rotaTips(r, dealers, tables, shut) {
   const tips = [], now = Date.now(), can = canDeal(r), nx = nextChange(r), at = (d, i) => r.cells.get(`${d.id}|${i}`), names = (l) => l.map((d) => `<b>${esc(d.name)}</b>`).join(", ");
-  const ahead = (i) => r.day > rotaToday() || (r.day === rotaToday() && r.cols[i].z > now);
+  const ahead = (i) => r.day > rotaToday() || (r.day === rotaToday() && r.cols[i].z > now), idle = idleOf(r);
+  // written by hand so that two (or more) dealers wait for each other
+  for (let i = Math.max(1, nx); nx >= 0 && i < r.cols.length; i++) {
+    const was = satBefore(r.cols, r.cells, dealers, i), loop = pushLoop(was, (p) => r.cells.get(`${p}|${i}`), (t) => idle(t, r.cols[i])); if (!loop) continue;
+    tips.push({ bad: true, html: `At ${hm(r.cols[i].a)} ${loop.map((p) => `<b>${esc(dealers.find((d) => d.id === p).name)}</b> goes T${was.get(p)} → T${r.cells.get(`${p}|${i}`)}`).join(", ")}: a game would have to stop. Somebody from the break has to take one of the tables first.`, btn: "Change", run: () => { keepRota(r, `Change ${hm(r.cols[i].a)}`); fillRota(r.cols, i, tables, dealers, r.cells, i + 1, can, null, idle); r.sent = null; saveDraft(r); renderRota(); } });
+    break;
+  }
   const adv = closedAdvice(r);
   if (adv.length) tips.push({ html: adv.map(closedText).join("<br>"), btn: "Do it", run: () => shareAgain(r, new Map(adv.flatMap((a) => [[a.x.id, a.to], [a.y.id, "B"]]))) });
   if (shut.length) tips.push({ bad: true, html: `${shut.map((t) => "T" + t).join(", ")} ${shut.length === 1 ? "is" : "are"} not open and still ${shut.length === 1 ? "has" : "have"} dealers ahead. To keep ${shut.length === 1 ? "it, tap its number" : "them, tap the numbers"} above.`, btn: tables.length ? "Share the open tables" : "Take them out", run: () => shareAgain(r) });
@@ -3940,12 +4014,12 @@ function rotaTips(r, dealers, tables, shut) {
   if (on.length > 1 && r.day >= rotaToday()) for (const t of tables) { const k = on.filter((d) => can(d, t)); if (k.length < 2) tips.push({ html: `T${t} (${esc(gameIn(r, t))}): ${k.length ? `only ${names(k)} deals it` : "nobody deals it"} of those on shift at ${hm(c0.a)}${k.length ? ", there is nobody to change with" : ""}.` }); }
   // more than the others. An hour still being written (a table and a dealer without a box) does not count yet
   const half = (i) => ahead(i) && tables.some((t) => !dealers.some((d) => at(d, i) === t)) && dealers.some((d) => d.from <= r.cols[i].a && d.to >= r.cols[i].z && at(d, i) == null);
-  const live = dealers.filter((d) => !d.away && (r.day > rotaToday() || (r.day === rotaToday() && d.to > now))), st = rotaShare(r.cols, r.cells, dealers, r.cols.length, half), over = (d) => st.get(d.id).over, turn = r.every * 60000;
+  const live = dealers.filter((d) => !d.away && (r.day > rotaToday() || (r.day === rotaToday() && d.to > now))), st = rotaShare(r.cols, r.cells, dealers, r.cols.length, half, idle), over = (d) => st.get(d.id).over, turn = r.every * 60000;
   // the next change is written and gives the one who is over a break: it is being evened out already
   const list = live.filter((d) => st.get(d.id).all + st.get(d.id).rest > 0).sort((a, b) => over(b) - over(a)), hi = list[0], lo = list[list.length - 1];
   // (with a closed table the tables are shared again anyway)
   if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= 2 * turn - 1000) {
-    const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
+    const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half, idle), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
     const done = nx >= 0 && at(hi, nx) === "B" && dealers.some((d) => typeof at(d, nx) === "number");
     if (x || !done) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { keepRota(r, `T${x.t} to ${x.lo.name}`); r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
   }
@@ -3953,7 +4027,7 @@ function rotaTips(r, dealers, tables, shut) {
   for (const d of live) {
     let run = 0;
     for (let i = 0; i < r.cols.length; i++) {
-      if (!busy(at(d, i))) { run = 0; continue; }
+      if (!busy(at(d, i)) || idle(at(d, i), r.cols[i])) { run = 0; continue; }
       run += r.cols[i].z - r.cols[i].a;
       if (run <= LONG_RUN + HOUR / 2 + 1000 || !ahead(i) || typeof at(d, i) !== "number" || !live.some((o) => o !== d && o.from <= r.cols[i].a && o.to >= r.cols[i].z && !busy(at(o, i)) && can(o, at(d, i)))) continue;
       while (typeof at(d, i + 1) === "number") { i++; run += r.cols[i].z - r.cols[i].a; }
@@ -4000,9 +4074,9 @@ function renderRota() {
   // only where the rota is written: an empty hour is not a mistake
   const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
   const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
-  const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers);
+  const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], idle = idleOf(r), sum = rotaShare(r.cols, r.cells, dealers, r.cols.length, null, idle);
   const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
-  const load = (d) => { const x = sum.get(d.id); return x.all + x.rest ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break</em>` : ""; };
+  const load = (d) => { const x = sum.get(d.id); return x.all + x.rest + x.wait ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break${x.wait ? ` · ${durText(x.wait)} at an empty table` : ""}</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end) || (d.h == null && r.notes[outKey(d.id)])) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
   if (stuck.length) tips.unshift({ bad: true, html: `${stuck.map((d) => `<b>${esc(d.name)}</b> ${d.away ? "is not coming" : `${d.to > now ? "leaves" : "left"} at ${hm(d.to)}`}`).join(", ")} and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
@@ -4022,7 +4096,7 @@ function renderRota() {
         <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(turn.a)} to ${hm(turn.z)}">Fill the rota · ${hm(turn.a)}</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${tables.includes(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameIn(r, n) || "Closed now")}">${n}</button>`).join("")}</div>
-      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>`).join("")}</div>` : ""}
+      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}${r.day === rotaToday() && isEmpty(n) ? `<em class="tgE" title="0 players under Tables. Put the players there when the game starts">no players yet</em>` : ""}</span>`).join("")}</div>` : ""}
     </section>
     <section class="card" style="margin-top:16px">
       <div class="cardHead"><h3>Rota</h3></div>
