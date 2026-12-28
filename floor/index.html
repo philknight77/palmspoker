@@ -1706,8 +1706,8 @@ function renderRoom() {
       <section class="card"><div class="cardHead"><h3>Days</h3><span>the most tables open at once, and the dealers they took · tap a day to see it hour by hour</span></div>
         ${!r.data && !r.err ? `<div class="empty">Loading…</div>` : roomCalendar()}
         <div class="rnote"><i class="gdot" style="background:${CASH_COLOR}"></i> cash &nbsp; <i class="gdot" style="background:${ROOM_COLORS[0]}"></i> tournaments${since ? ` · recorded since ${since.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : ""}</div>
-      </section>`;
-    bindTopbar(); bindStatsTabs();
+      </section>${r.data ? exportBar("room") : ""}`;
+    bindTopbar(); bindStatsTabs(); bindExport();
     const go = (dir) => { r.anchor = shiftAnchor("month", r.anchor, dir); r.data = null; reloadStats(); };
     document.getElementById("rPrev").onclick = () => go(-1);
     document.getElementById("rNext").onclick = () => go(1);
@@ -1769,8 +1769,8 @@ function renderRoom() {
       <div class="rnote">Over each bar: the dealers. Under it: the ${one} and its open tables.
         ${x.est ? `<br>≈ The tournament tables of this day were worked out afterwards from the players' seats, so their opening and closing times are approximate.` : ""}
         ${x.missing.length ? `<br>Rake was also entered for table${x.missing.length === 1 ? "" : "s"} ${x.missing.join(", ")}, but the panel never had ${x.missing.length === 1 ? "it" : "them"} open that day, so ${x.missing.length === 1 ? "it is" : "they are"} not counted here.` : ""}</div>
-    </section>`}`;
-  bindTopbar(); bindStatsTabs();
+    </section>${exportBar("room")}`}`;
+  bindTopbar(); bindStatsTabs(); bindExport();
   // on a phone both strips scroll: keep the chosen hour in sight
   document.querySelectorAll(".hourBtn.on, .dbar.on").forEach((b) => { const q = b.parentElement; q.scrollLeft = b.offsetLeft - q.offsetLeft - (q.clientWidth - b.offsetWidth) / 2; });
   document.getElementById("rBack").onclick = () => { r.day = null; r.focus = null; renderRoom(); };
@@ -1859,6 +1859,7 @@ function renderStats() {
   const topN = Math.min(5, Math.ceil(ranked.length / 2));
   const best = ranked.slice(0, topN), worst = ranked.slice(-Math.min(5, ranked.length - topN)).reverse();
   const dayInfo = new Map(dayList.map((x) => [x.d, x]));
+  s.model = { cash, perDay, cashDay, expDays, byGame, byLimit, byTable, byTour, tourInfo, tourName, firstDay, wdInfo, WD, cashTotal, tourRake, tourOverlay, tourTotal, tombTotal, pgjTotal, expTotal };
 
   $app.innerHTML = `
     ${topbar("stats")}
@@ -1890,9 +1891,11 @@ function renderStats() {
       <section class="card"><div class="cardHead"><h3>By table</h3><span>cash games</span></div>${bars(byTable, () => "#cfe1f9", (k) => `Table ${k}`)}</section>
       <section class="card"><div class="cardHead"><h3>Expenses</h3><span>the draws by day: tombola and the Poker Game Jackpot · see Draws</span></div>${expDays.size ? `<div class="blist">${[...expDays].sort((a, b) => a[0].localeCompare(b[0])).map(([day, x]) => `<div class="brow"><div class="bl"><i class="gdot" style="background:var(--danger)"></i>${esc(new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }))}<em>${[x.t ? `tombola ${money(x.t)}` : "", x.j ? `jackpot ${money(x.j)}` : ""].filter(Boolean).join(" · ")}</em><span class="neg">−${money(x.t + x.j)}</span></div></div>`).join("")}</div>` : `<div class="empty">No draws in this period.</div>`}</section>` : ""}
     </div>
+    ${owner && (cash.length || tours.length || draws.length) ? exportBar("rake") : ""}
     ${state.rake ? rakeModalHtml() : ""}`;
   bindTopbar();
   bindStatsTabs();
+  bindExport();
   document.querySelectorAll("[data-period]").forEach((b) => (b.onclick = () => { s.period = b.dataset.period; s.anchor = new Date(); reloadStats(); }));
   document.getElementById("pPrev").onclick = () => { s.anchor = shiftAnchor(s.period, s.anchor, -1); reloadStats(); };
   document.getElementById("pNext").onclick = () => { s.anchor = shiftAnchor(s.period, s.anchor, 1); reloadStats(); };
@@ -2275,6 +2278,7 @@ function renderDraws() {
   const tomb = list.filter((x) => x.kind !== "pgj").reduce((a, x) => a + Number(x.amount), 0);
   const jack = list.filter((x) => x.kind === "pgj").reduce((a, x) => a + Number(x.amount), 0);
   const brk = DRAW_BREAKS.find((b) => monthOf(b.from) <= D.month && monthOf(b.to) >= D.month);
+  D.model = { label: monthLabel, tomb, jack, ranked };
   $app.innerHTML = `
     ${topbar("draws")}
     <div class="statsHead">
@@ -2295,8 +2299,9 @@ function renderDraws() {
         <div class="hint" style="margin-top:8px">The draws are in Stats as expenses.</div>`}
       </section>
     </div>
+    ${list.length || D.collected?.length ? exportBar("draws") : ""}
     ${D.sel ? drawDayHtml(D.sel) : ""}`;
-  bindTopbar();
+  bindTopbar(); bindExport();
   document.getElementById("drPrev").onclick = () => { state.draws.sel = null; openDraws(shiftMonth(D.month, -1) + "-01"); };
   document.getElementById("drNext").onclick = () => { state.draws.sel = null; openDraws(shiftMonth(D.month, 1) + "-01"); };
   const goDay = async (day) => { if (monthOf(day) !== D.month) { state.draws.sel = null; await openDraws(day); } openDrawDay(day); };
@@ -2581,17 +2586,31 @@ function zipFiles(files) {
   }
   return new Blob([...out, ...dir, new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...le(files.length, 2), ...le(files.length, 2), ...le(len, 4), ...le(at, 4), 0, 0])], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
-function monthXlsx() {
-  const m = exportModel(), d = schedOf().data, x = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+function xlsxKit() {
+  const x = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const fonts = ['<font><sz val="11"/><name val="Calibri"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
   const add = (list, item) => { const i = list.indexOf(item); return i < 0 ? list.push(item) - 1 : i; }, rgb = (c) => "FF" + c.slice(1).toUpperCase();
-  const style = ({ bg, ink = EXP.ink, b, size = 11, left, line = true }) => {
+  const style = ({ bg, ink = EXP.ink, b, size = 11, left, line = true, fmt = 0 }) => {
     const f = add(fonts, `<font>${b ? "<b/>" : ""}<sz val="${size}"/><color rgb="${rgb(ink)}"/><name val="Calibri"/></font>`), l = bg ? add(fills, `<fill><patternFill patternType="solid"><fgColor rgb="${rgb(bg)}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
-    return add(xfs, `<xf numFmtId="0" fontId="${f}" fillId="${l}" borderId="${line ? 1 : 0}" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${left ? "left" : "center"}" vertical="center"${left ? "" : ' shrinkToFit="1"'}/></xf>`);
+    return add(xfs, `<xf numFmtId="${fmt}" fontId="${f}" fillId="${l}" borderId="${line ? 1 : 0}" xfId="0" ${fmt ? 'applyNumberFormat="1" ' : ""}applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="${left ? "left" : "center"}" vertical="center"${left ? "" : ' shrinkToFit="1"'}/></xf>`);
   };
   const col = (i) => (i >= 26 ? String.fromCharCode(64 + Math.floor(i / 26)) : "") + String.fromCharCode(65 + (i % 26));
   const c = (r, i, t, st) => `<c r="${col(i)}${r}" s="${style(st)}"${t === "" || t == null ? "/>" : typeof t === "number" ? `><v>${t}</v></c>` : ` t="inlineStr"><is><t xml:space="preserve">${x(t)}</t></is></c>`}`;
-  const sheet = (rows, cols, { merges = [], freeze, wide }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="${freeze}" topLeftCell="B${freeze + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}" ht="${i ? 18 : 26}" customHeight="1">${r.join("")}</row>`).join("")}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.map((q) => `<mergeCell ref="${q}"/>`).join("")}</mergeCells>` : ""}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="${wide ? "landscape" : "portrait"}" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+  const sheet = (rows, cols, { merges = [], freeze, wide, tall }) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="1" ySplit="${freeze}" topLeftCell="B${freeze + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols><sheetData>${rows.map((r, i) => `<row r="${i + 1}" ht="${i ? 18 : 26}" customHeight="1">${r.join("")}</row>`).join("")}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.map((q) => `<mergeCell ref="${q}"/>`).join("")}</mergeCells>` : ""}<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/><pageSetup paperSize="9" orientation="${wide ? "landscape" : "portrait"}" fitToWidth="1" fitToHeight="${tall ? 0 : 1}"/></worksheet>`;
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', S = "http://schemas.openxmlformats.org", side = (n) => `<${n} style="thin"><color rgb="${rgb(EXP.line)}"/></${n}>`;
+  const pack = (names, sheets) => {
+  return zipFiles([
+    ["[Content_Types].xml", `${X}<Types xmlns="${S}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
+    ["_rels/.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships"><Relationship Id="rId1" Type="${S}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ["xl/workbook.xml", `${X}<workbook xmlns="${S}/spreadsheetml/2006/main" xmlns:r="${S}/officeDocument/2006/relationships"><sheets>${names.map((n, i) => `<sheet name="${x(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`],
+    ["xl/_rels/workbook.xml.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${S}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${S}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ["xl/styles.xml", `${X}<styleSheet xmlns="${S}/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${["left", "right", "top", "bottom"].map(side).join("")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((q, i) => [`xl/worksheets/sheet${i + 1}.xml`, q])]);
+  };
+  return { c, col, sheet, pack };
+}
+function monthXlsx() {
+  const m = exportModel(), d = schedOf().data, { c, col, sheet, pack } = xlsxKit();
   // the month
   const last = m.days.length + m.ends.length, head = { bg: EXP.head, ink: EXP.gold, b: true }, title = (t) => [c(1, 0, `Palms Royale Sofia · ${t} · ${m.title}`, { b: true, size: 15, left: true, line: false })];
   const rows = [title("Poker schedule"),
@@ -2610,25 +2629,23 @@ function monthXlsx() {
   for (const r of m.rows.filter((q) => q.kind === "person")) { const y = { ...markSums(r.id, m.days), ...rowSums(r.id, m.days), owed: d.hours ? owedBy(r.id) : 0 }, n = nums.length + 1; nums.push([c(n, 0, r.name, { bg: n % 2 ? EXP.bandA : EXP.bandB, b: true, left: true }), ...keys.map(([k], i) => c(n, i + 1, y[k] || (k === "work" ? 0 : ""), { bg: n % 2 ? EXP.bandA : EXP.bandB, ink: k === "owed" && y[k] < 0 ? "#c02418" : EXP.ink }))]); }
   nums.push([], [c(nums.length + 2, 0, `Holiday without Saturday and Sunday.${d.hours ? " Hours owed: minus = has to give back, counted to today, not only this month." : ""}`, { ink: EXP.soft, left: true, line: false })]);
   const sheets = [sheet(rows, [wide, ...m.days.map(() => 5.7), ...m.ends.map(() => 7)], { merges: [`A1:${col(last)}1`], freeze: 3, wide: true }), sheet(nums, [wide, ...keys.map(() => 14)], { merges: [`A1:${col(keys.length)}1`], freeze: 2, wide: true })];
-  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', S = "http://schemas.openxmlformats.org", side = (n) => `<${n} style="thin"><color rgb="${rgb(EXP.line)}"/></${n}>`;
-  return zipFiles([
-    ["[Content_Types].xml", `${X}<Types xmlns="${S}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}</Types>`],
-    ["_rels/.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships"><Relationship Id="rId1" Type="${S}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ["xl/workbook.xml", `${X}<workbook xmlns="${S}/spreadsheetml/2006/main" xmlns:r="${S}/officeDocument/2006/relationships"><sheets><sheet name="${x(m.title)}" sheetId="1" r:id="rId1"/><sheet name="Numbers" sheetId="2" r:id="rId2"/></sheets></workbook>`],
-    ["xl/_rels/workbook.xml.rels", `${X}<Relationships xmlns="${S}/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${S}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId3" Type="${S}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
-    ["xl/styles.xml", `${X}<styleSheet xmlns="${S}/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${["left", "right", "top", "bottom"].map(side).join("")}<diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
-    ...sheets.map((q, i) => [`xl/worksheets/sheet${i + 1}.xml`, q])]);
+  return pack([m.title, "Numbers"], sheets);
 }
 // one A4 page, lying: drawn as a picture, so the Cyrillic names look the same everywhere
-async function monthPdf() {
-  const m = exportModel(), W = 3508, H = 2480, pad = 90, cv = document.createElement("canvas"), g = cv.getContext("2d"); cv.width = W; cv.height = H;
-  try { await Promise.all(["400 30px Inter", "700 30px Inter"].map((f) => document.fonts.load(f, "Aб1"))); } catch {}
+const pdfFonts = async () => { try { await Promise.all(["400 30px Inter", "700 30px Inter"].map((f) => document.fonts.load(f, "Aб1"))); } catch {} };
+function pdfPage(W, H) {
+  const cv = document.createElement("canvas"), g = cv.getContext("2d"); cv.width = W; cv.height = H;
   g.fillStyle = "#ffffff"; g.fillRect(0, 0, W, H);
   const text = (t, x, y, w, { size, ink = EXP.ink, b, left }) => { g.font = `${b ? 700 : 400} ${size}px Inter, Arial, sans-serif`; g.fillStyle = ink; g.textBaseline = "middle"; g.textAlign = left ? "left" : "center"; g.fillText(String(t), left ? x : x + w / 2, y, left ? w : w - 6); };
+  const box = (x, y, w, h, bg) => { g.fillStyle = bg; g.fillRect(x, y, w, h); g.strokeStyle = EXP.line; g.lineWidth = 2; g.strokeRect(x, y, w, h); };
+  return { cv, g, text, box };
+}
+async function monthPdf() {
+  await pdfFonts();
+  const m = exportModel(), W = 3508, H = 2480, pad = 90, { cv, g, text, box } = pdfPage(W, H);
   const nameW = 520, endW = 105, top = 210, foot = 90, dw = (W - 2 * pad - nameW - endW * m.ends.length) / m.days.length, headH = 100, rh = Math.min(66, (H - top - headH - foot - pad) / m.rows.length), size = Math.round(rh * 0.5);
   text(`Poker schedule · ${m.title}`, pad, 115, W / 2, { size: 64, b: true, left: true });
   g.textAlign = "right"; g.font = "400 34px Inter, Arial, sans-serif"; g.fillStyle = EXP.soft; g.fillText("Palms Royale Sofia", W - pad, 120);
-  const box = (x, y, w, h, bg) => { g.fillStyle = bg; g.fillRect(x, y, w, h); g.strokeStyle = EXP.line; g.lineWidth = 2; g.strokeRect(x, y, w, h); };
   const dx = (i) => pad + nameW + i * dw, ex = (i) => dx(m.days.length) + i * endW;
   box(pad, top, nameW, headH, EXP.head); text("Name", pad + 18, top + headH / 2, nameW, { size: 32, ink: EXP.gold, b: true, left: true });
   m.days.forEach((q, i) => { box(dx(i), top, dw, headH, isNat(q) ? EXP.natHead : EXP.head); text(dayHead(q), dx(i), top + 30, dw, { size: 24, ink: isNat(q) ? "#ffffff" : isWeekend(q) ? "#8fe0d6" : "#cfc7ae" }); text(Number(q.slice(8)), dx(i), top + 68, dw, { size: 34, ink: isNat(q) ? "#ffffff" : isWeekend(q) ? "#8fe0d6" : EXP.gold, b: true }); });
@@ -2641,28 +2658,143 @@ async function monthPdf() {
     r.end.forEach((q, i) => { box(ex(i), y, endW, rh, r.bg); if (q !== "") text(q || "–", ex(i), mid, endW, { size, b: true }); });
   });
   text(expNote(), pad, top + headH + m.rows.length * rh + 44, W - 2 * pad, { size: 27, ink: EXP.soft, left: true });
-  const jpg = new Uint8Array(await (await new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error("The page could not be drawn"))), "image/jpeg", 0.93))).arrayBuffer());
+  return pdfFile([cv]);
+}
+// every page a picture on an A4 sheet, lying or standing as it was drawn
+async function pdfFile(pages) {
   const enc = new TextEncoder(), parts = [], at = []; let len = 0;
   const put = (q) => { const b = typeof q === "string" ? enc.encode(q) : q; parts.push(b); len += b.length; }, obj = (q) => { at.push(len); put(`${at.length} 0 obj\n${q}`); };
-  const draw = "q 841.89 0 0 595.28 0 0 cm /P Do Q";
-  put("%PDF-1.4\n"); obj("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"); obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-  obj("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /P 4 0 R >> >> /Contents 5 0 R >>\nendobj\n");
-  obj(`<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); put(jpg); put("\nendstream\nendobj\n");
-  obj(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream\nendobj\n`);
+  put("%PDF-1.4\n"); obj("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"); obj(`<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ")}] /Count ${pages.length} >>\nendobj\n`);
+  for (const cv of pages) {
+    const pic = cv.toDataURL("image/jpeg", 0.93).split(",")[1]; if (!pic) throw new Error("The page could not be drawn"); // several times faster than toBlob
+    const jpg = Uint8Array.from(atob(pic), (q) => q.charCodeAt(0));
+    const [w, h] = cv.width > cv.height ? [841.89, 595.28] : [595.28, 841.89], n = at.length + 1, draw = `q ${w} 0 0 ${h} 0 0 cm /P Do Q`;
+    obj(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /XObject << /P ${n + 1} 0 R >> >> /Contents ${n + 2} 0 R >>\nendobj\n`);
+    obj(`<< /Type /XObject /Subtype /Image /Width ${cv.width} /Height ${cv.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); put(jpg); put("\nendstream\nendobj\n");
+    obj(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream\nendobj\n`);
+  }
   const xref = len; put(`xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((q) => String(q).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts, { type: "application/pdf" });
 }
-const exportHtml = () => `<div class="expRow">${schedOf().exp ? `<span class="hint">Save the month as</span><button class="btn" data-exp="xlsx">Excel table</button><button class="btn" data-exp="pdf">PDF</button><button class="mclose" id="expX" title="Close">×</button>` : `<button class="btn" id="expGo">Export</button>`}</div>`;
+// ── Export of the other pages (Leo, 28.12): rota, draws, stats. A report = sheets of columns and rows; Excel gets a sheet
+// for each, the PDF gets them one under another ──
+const expDay = (day) => new Date(day + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+const band = (n) => (n % 2 ? EXP.bandB : EXP.bandA);
+function reportXlsx(rep) {
+  const { c, col, sheet, pack } = xlsxKit(), head = { bg: EXP.head, ink: EXP.gold, b: true };
+  const sheets = rep.sheets.map((q) => {
+    const rows = [[c(1, 0, `Palms Royale Sofia · ${rep.title} · ${rep.sub}`, { b: true, size: 15, left: true, line: false })], q.cols.map((k, i) => c(2, i, k.t, { ...head, left: !!k.left }))];
+    const cell = (n, bg, b) => (v, i) => { const o = v && typeof v === "object" ? v : { t: v }, k = q.cols[i]; return c(n, i, o.t, { bg: o.bg || bg, ink: o.ink || EXP.ink, b: b || o.b || i === 0, left: !!k.left, fmt: k.money && typeof o.t === "number" ? (Number.isInteger(o.t) ? 3 : 4) : 0 }); };
+    q.rows.forEach((r, n) => rows.push(r.map(cell(n + 3, band(n)))));
+    if (q.total) rows.push(q.total.map(cell(rows.length + 1, EXP.group, true)));
+    for (const t of q.notes || []) rows.push([c(rows.length + 1, 0, t, { ink: EXP.soft, left: true, line: false })]);
+    return sheet(rows, q.cols.map((k) => k.w), { merges: q.cols.length > 1 ? [`A1:${col(q.cols.length - 1)}1`] : [], freeze: 2, wide: !!rep.wide, tall: true });
+  });
+  return pack(rep.sheets.map((q) => q.name), sheets);
+}
+async function reportPdf(rep) {
+  await pdfFonts();
+  const W = rep.wide ? 3508 : 2480, H = rep.wide ? 2480 : 3508, pad = 110, pages = [], full = W - 2 * pad, rh = 58, headH = 66; let g, y, text, box;
+  const page = () => {
+    const p = pdfPage(W, H); ({ g, text, box } = p); pages.push(p.cv);
+    text(`${rep.title} · ${rep.sub}`, pad, 125, full * 0.72, { size: 58, b: true, left: true });
+    g.textAlign = "right"; g.font = "400 32px Inter, Arial, sans-serif"; g.fillStyle = EXP.soft; g.fillText("Palms Royale Sofia", W - pad, 128); y = 215;
+  };
+  page();
+  for (const q of rep.sheets.filter((x) => !x.excelOnly)) for (const part of q.parts || [q]) {
+    const sum = part.cols.reduce((a, k) => a + (k.p || k.w), 0), room = Math.min(full, sum * 26), ws = part.cols.map((k) => ((k.p || k.w) / sum) * room), xs = ws.map((_, i) => pad + ws.slice(0, i).reduce((a, b) => a + b, 0));
+    const top = (more) => {
+      if (part.name) { text(part.name + (more ? " (continued)" : ""), pad, y + 24, full, { size: 38, b: true, left: true }); y += 62; }
+      part.cols.forEach((k, i) => { box(xs[i], y, ws[i], headH, EXP.head); text(k.t, xs[i] + (k.left ? 16 : 0), y + headH / 2 + 1, ws[i] - (k.left ? 24 : 0), { size: 27, ink: EXP.gold, b: true, left: k.left }); }); y += headH;
+    };
+    const line = (r, bg, b) => {
+      r.forEach((v, i) => { const o = v && typeof v === "object" ? v : { t: v }, k = part.cols[i]; box(xs[i], y, ws[i], rh, o.bg || bg);
+        const t = o.t == null ? "" : k.money && typeof o.t === "number" ? money(o.t) : o.t; if (t !== "") text(t, xs[i] + (k.left ? 16 : 0), y + rh / 2 + 1, ws[i] - (k.left ? 24 : 0), { size: 28, ink: o.ink || EXP.ink, b: b || o.b || i === 0, left: k.left }); }); y += rh;
+    };
+    if (y > 215 && y + 62 + headH + rh * Math.min(4, part.rows.length) > H - pad) page();
+    top();
+    part.rows.forEach((r, n) => { if (y + rh > H - pad) { page(); top(true); } line(r, band(n)); });
+    if (part.total) { if (y + rh > H - pad) { page(); top(true); } line(part.total, EXP.group, true); }
+    for (const t of part.notes || []) {
+      g.font = "400 27px Inter, Arial, sans-serif"; const words = String(t).split(" "), lines = [""]; for (const w of words) { const l = lines.at(-1); if (l && g.measureText(`${l} ${w}`).width > full) lines.push(w); else lines[lines.length - 1] = l ? `${l} ${w}` : w; }
+      for (const l of lines) { if (y + 50 > H - 60) page(); text(l, pad, y + 32, full, { size: 27, ink: EXP.soft, left: true }); y += 40; }
+    }
+    y += 56;
+  }
+  if (pages.length > 1) pages.forEach((cv, i) => { const x = cv.getContext("2d"); x.font = "400 28px Inter, Arial, sans-serif"; x.fillStyle = EXP.soft; x.textAlign = "right"; x.textBaseline = "middle"; x.fillText(`${i + 1} / ${pages.length}`, W - pad, H - 55); });
+  return pdfFile(pages);
+}
+// the rota as it stands on the page, from the first written turn to the last; every table in its own colour
+const TABLE_TINTS = ["#f6d98b", "#b9dcf5", "#f7bfd2", "#c4e8b4", "#d8c9f5", "#fbcaa0", "#aee6dc", "#e6dc9a", "#f3b7b0", "#c9d3e6", "#dfe9a0", "#e9c3ea"];
+function rotaReport() {
+  const r = schedOf().rota, used = [...r.cells.keys()].map((k) => Number(k.split("|")[1])); if (!used.length) throw new Error("the rota is still empty");
+  const lo = Math.min(...used), hi = Math.max(...used), cols = r.cols.slice(lo, hi + 1), at = (d, i) => r.cells.get(`${d.id}|${i}`), dealers = rotaDealers(r).filter((d) => !d.away || cols.some((_, i) => at(d, lo + i) != null)), st = rotaShare(r.cols, r.cells, dealers);
+  const nos = [...new Set([...r.cells.values()].filter((v) => typeof v === "number"))].sort((a, b) => a - b), tint = (t) => TABLE_TINTS[nos.indexOf(t) % TABLE_TINTS.length];
+  const cell = (d, c, i) => { const v = at(d, i); if (typeof v === "number") return { t: `T${v}`, bg: tint(v), b: true }; if (v === "B") return { t: "break", ink: EXP.soft }; if (c.a === d.to) return { t: "END", b: true, ink: "#8a6414" }; return { t: "", bg: d.from <= c.a && d.to >= c.z ? "" : "#e9e6de" }; };
+  const sums = [{ t: "At tables", w: 11, p: 7 }, { t: "Break", w: 11, p: 7 }], name = { t: "Dealer", w: 26, p: 18, left: true }, turn = (c) => ({ t: hm(c.a), w: 7, p: 4.6 }), end = (d) => [durText(st.get(d.id).all), durText(st.get(d.id).rest)];
+  const notes = [nos.map((n) => `T${n}${gameIn(r, n) ? ` ${gameIn(r, n)}` : ""}`).join("  ·  "), ...(r.dirty ? ["Not confirmed yet."] : [])].filter(Boolean);
+  // a long night goes on in a second table on paper
+  const N = 24, parts = []; for (let a = 0; a < cols.length; a += N) { const cut = cols.slice(a, a + N), last = a + N >= cols.length; parts.push({ name: cols.length > N ? `${hm(cut[0].a)} – ${hm(cut.at(-1).z)}` : "", cols: [name, ...cut.map(turn), ...(last ? sums : [])], rows: dealers.map((d) => [d.name, ...cut.map((c, i) => cell(d, c, lo + a + i)), ...(last ? end(d) : [])]), notes: last ? notes : [] }); }
+  return { title: "Dealers' rota", sub: longDay(r.day), file: `Palms rota ${r.day}`, wide: true, sheets: [{ name: "Rota", cols: [name, ...cols.map(turn), ...sums], rows: dealers.map((d) => [d.name, ...cols.map((c, i) => cell(d, c, lo + i)), ...end(d)]), notes, parts }] };
+}
+function drawsReport() {
+  const D = state.draws, m = D.model; if (!D.list) throw new Error("the page is still loading");
+  const col = D.collected || [], days = [...new Set(col.map((x) => x.day))].sort(), of = (day, game) => col.filter((x) => x.day === day && x.game === game).reduce((a, x) => a + Number(x.amount), 0), sum = (l) => l.reduce((a, x) => a + Number(x.amount), 0);
+  const list = [...D.list].sort((a, b) => a.day.localeCompare(b.day) || slotOrder(a.slot) - slotOrder(b.slot)), kind = (x) => (x.kind === "pgj" ? "Poker Game Jackpot" : "Tombola"), y = { left: true };
+  return { title: "Draws", sub: m.label, file: `Palms draws ${D.month}`, sheets: [
+    { name: "Summary", cols: [{ t: "", w: 30, ...y }, { t: CUR, w: 14, money: true }], rows: [["Tombola", m.tomb], ["Jackpot paid", m.jack], ["Paid out in all", m.tomb + m.jack], ["PGJ collected this month", sum(col)]] },
+    { name: "Winners", cols: [{ t: "Player", w: 30, ...y }, { t: "Card no.", w: 13 }, { t: "Wins", w: 9 }, { t: "of them PGJ", w: 13 }, { t: `Won ${CUR}`, w: 14, money: true }], rows: m.ranked.map((p) => [p.name, String(p.card || ""), p.wins, p.pgj || "", p.total]), total: ["Total", "", m.ranked.reduce((a, p) => a + p.wins, 0), "", m.tomb + m.jack] },
+    { name: "Draws", cols: [{ t: "Night", w: 19, ...y }, { t: "Time", w: 9 }, { t: "Draw", w: 21, ...y }, { t: "Game", w: 10 }, { t: "Winner", w: 28, ...y }, { t: "Card no.", w: 13 }, { t: CUR, w: 11, money: true }], rows: list.map((x) => [expDay(x.day), String(x.slot || "").slice(0, 5), kind(x), GAME_NAME[x.game] || x.game || "", x.player, String(x.card_no || ""), Number(x.amount)]), total: ["Total", "", "", "", "", "", sum(list)] },
+    ...(days.length ? [{ name: "PGJ collected", cols: [{ t: "Day", w: 19, ...y }, { t: "Texas", w: 12, money: true }, { t: "Omaha", w: 12, money: true }, { t: "Together", w: 12, money: true }], rows: days.map((d) => [expDay(d), of(d, "NLH"), of(d, "PLO"), of(d, "NLH") + of(d, "PLO")]), total: ["Total", sum(col.filter((x) => x.game === "NLH")), sum(col.filter((x) => x.game === "PLO")), sum(col)] }] : []),
+  ] };
+}
+function rakeReport() {
+  const s = statsOf(), m = s.model; if (!s.data || !m) throw new Error("the page is still loading");
+  const y = { left: true }, E = (t, w = 13) => ({ t, w, money: true }), exp = (d) => { const x = m.expDays.get(d); return x ? x.t + x.j : 0; }, days = [...new Set([...m.perDay.keys(), ...m.expDays.keys()])].sort();
+  const row = (d) => { const p = m.perDay.get(d) || { cash: 0, tour: 0 }, e = exp(d); return [expDay(d), m.cashDay.get(d)?.tables.size || "", p.cash, p.tour, -e || 0, p.cash + p.tour - e]; }, add = (l, i) => Math.round(l.reduce((a, x) => a + (Number(x[i]) || 0), 0) * 100) / 100, rows = days.map(row);
+  const nDays = new Map(); for (const x of m.cash) nDays.set(x.table_no, (nDays.get(x.table_no) || new Set()).add(x.day));
+  const net = m.cashTotal + m.tourTotal - m.expTotal, label = periodLabel(s.period, s.anchor);
+  return { title: "Rake", sub: label, file: `Palms rake ${label}`.replace(/[^\w .-]+/g, "-"), sheets: [
+    { name: "Summary", cols: [{ t: "", w: 34, ...y }, E(CUR, 15)], rows: [["Cash games", m.cashTotal], ["Tournaments, rake", m.tourRake], ["Tournaments, overlay", -m.tourOverlay || 0], ["Tombola", -m.tombTotal || 0], ["Poker Game Jackpot", -m.pgjTotal || 0]], total: ["Total net", net] },
+    { name: "Days", cols: [{ t: "Day", w: 19, ...y }, { t: "Cash tables", w: 12 }, E("Cash"), E("Tournaments"), E("Draws"), E("Net")], rows, total: ["Total", "", add(rows, 2), add(rows, 3), add(rows, 4), add(rows, 5)] },
+    { name: "By game", cols: [{ t: "Game", w: 26, ...y }, E(CUR)], rows: m.byGame.map(([k, v]) => [String(k), v]) },
+    { name: "By limit", cols: [{ t: "Limit", w: 26, ...y }, E(CUR)], rows: m.byLimit.map(([k, v]) => [limitLabel(k), v]) },
+    { name: "Tournaments", cols: [{ t: "From", w: 19, ...y }, { t: "Tournament", w: 46, ...y }, { t: "Days", w: 8 }, { t: "Entries", w: 10 }, E("Rake"), E("Overlay"), E("Net")], rows: m.byTour.map(([k, v]) => { const x = m.tourInfo.get(k); return [expDay(m.firstDay.get(k)), m.tourName.get(k) || k, x.n, x.e, x.r, -x.o || 0, v]; }), total: ["Total", "", "", m.byTour.reduce((a, [k]) => a + m.tourInfo.get(k).e, 0), m.tourRake, -m.tourOverlay || 0, m.tourTotal] },
+    { name: "By weekday", cols: [{ t: "Cash games", w: 19, ...y }, { t: "Days", w: 8 }, E("Rake a day"), { t: "Tables a day", w: 13 }, E("Rake a table"), E("In all")], rows: m.wdInfo.map((w, i) => [m.WD[i], w]).filter(([, w]) => w.k).map(([n, w]) => [n, w.k, Math.round(w.n / w.k), Math.round((w.t / w.k) * 10) / 10, Math.round(w.n / w.t), w.n]) },
+    { name: "By table", cols: [{ t: "Table", w: 14, ...y }, { t: "Days", w: 8 }, E(CUR)], rows: m.byTable.map(([k, v]) => [`Table ${k}`, nDays.get(k)?.size || nDays.get(Number(k))?.size || "", v]) },
+    { name: "Every entry", excelOnly: true, cols: [{ t: "Day", w: 19, ...y }, { t: "Table", w: 9 }, { t: "Limit", w: 26, ...y }, E(CUR)], rows: [...m.cash].sort((a, b) => a.day.localeCompare(b.day) || a.table_no - b.table_no).map((x) => [expDay(x.day), x.table_no, limitName(x), Number(x.amount) || 0]) },
+  ].filter((q) => q.rows.length) };
+}
+function roomReport() {
+  const r = roomOf(), y = { left: true }; if (!r.data) throw new Error("the page is still loading");
+  if (r.day) {
+    const step = roomStep(), x = roomDay(r.day, step), nos = (h, cash) => [...h.tables].filter(([, t]) => (t.key === "cash") === cash).sort((a, b) => a[0] - b[0]).map(([n]) => n).join(", "); if (!x.hours.length) throw new Error("no table was open that day");
+    return { title: "Room by hour", sub: longDay(r.day), file: `Palms room ${r.day}`, sheets: [{ name: "Hours", cols: [{ t: "Time", w: 15, ...y }, { t: "Tables", w: 9 }, { t: "Cash", w: 8 }, { t: "Tourn.", w: 8 }, { t: "Dealers", w: 10 }, { t: "Cash tables", w: 30, ...y }, { t: "Tournament tables", w: 30, ...y }],
+      rows: x.hours.map((h) => [`${hm(h.h)}–${hm(h.h + step)}`, h.tables.size, countKey(h.tables, true), countKey(h.tables, false), dealersFor(h.tables.size), nos(h, true), nos(h, false)]), notes: [`Every ${step < HOUR ? "half hour" : "hour"} at its busiest moment. 4 dealers for every 3 tables.`, ...(x.est ? ["The tournament tables of this day are approximate."] : [])] }] };
+  }
+  const [f, t] = periodRange("month", r.anchor), rows = [];
+  for (let d = ymd(f); d <= ymd(t) && d <= gamingDay(); d = dayAt(d, 1)) { const p = roomDay(d).peak; if (p) rows.push([expDay(d), p.tables.size, hm(p.ms), countKey(p.tables, true), countKey(p.tables, false), dealersFor(p.tables.size)]); }
+  if (!rows.length) throw new Error("nothing is recorded in this month");
+  return { title: "Tables and dealers", sub: periodLabel("month", r.anchor), file: `Palms room ${ymd(f).slice(0, 7)}`, sheets: [{ name: "Days", cols: [{ t: "Day", w: 19, ...y }, { t: "Most tables", w: 13 }, { t: "At", w: 9 }, { t: "Cash", w: 9 }, { t: "Tournament", w: 13 }, { t: "Dealers", w: 10 }], rows, notes: ["The most tables open at once that day. 4 dealers for every 3 tables."] }] };
+}
+// the bar at the bottom of a page: Export, then Excel or PDF
+const report = (label, make) => { let rep; const get = () => (rep = make()); return { label, xlsx: () => reportXlsx(get()), pdf: () => reportPdf(get()), name: () => rep.file }; };
+const EXPORTS = {
+  month: { label: "the month", xlsx: () => monthXlsx(), pdf: () => monthPdf(), name: () => `Palms schedule ${monthDays()[0].slice(0, 7)}` },
+  rota: report("the rota", rotaReport), draws: report("the draws", drawsReport), rake: report("the rake", rakeReport), room: report("the tables by hour", roomReport),
+};
+const exportHtml = (key) => `<div class="expRow">${state.expOpen === key ? `<span class="hint">Save ${EXPORTS[key].label} as</span><button class="btn" data-exp="xlsx">Excel table</button><button class="btn" data-exp="pdf">PDF</button><button class="mclose" id="expX" title="Close">×</button>` : `<button class="btn" id="expGo">Export</button>`}</div>`;
+const exportBar = (key) => `<div id="expBar" data-key="${key}">${exportHtml(key)}</div>`;
 function bindExport() {
-  const s = schedOf(), box = document.getElementById("schExp"); if (!box) return;
-  const show = (on) => { s.exp = on; box.innerHTML = exportHtml(); bindExport(); if (on) box.scrollIntoView({ block: "nearest" }); };
+  const box = document.getElementById("expBar"); if (!box) return;
+  const key = box.dataset.key, ex = EXPORTS[key], show = (on) => { state.expOpen = on ? key : null; const el = document.getElementById("expBar"); if (el?.dataset.key !== key) return; el.innerHTML = exportHtml(key); bindExport(); if (on) el.scrollIntoView({ block: "nearest" }); };
   box.querySelector("#expGo")?.addEventListener("click", () => show(true));
   box.querySelector("#expX")?.addEventListener("click", () => show(false));
   box.querySelectorAll("[data-exp]").forEach((b) => (b.onclick = async () => {
     const kind = b.dataset.exp, all = box.querySelectorAll("[data-exp]"); all.forEach((x) => (x.disabled = true));
     try {
-      const file = kind === "pdf" ? await monthPdf() : monthXlsx(), a = document.createElement("a"), url = URL.createObjectURL(file);
-      a.href = url; a.download = `Palms schedule ${monthDays()[0].slice(0, 7)}.${kind}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const file = await ex[kind](), a = document.createElement("a"), url = URL.createObjectURL(file);
+      a.href = url; a.download = `${ex.name()}.${kind}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
       toast("Saved in Downloads"); show(false);
     } catch (e) { toast(`Not saved: ${e.message || e}`); all.forEach((x) => (x.disabled = false)); }
   }));
@@ -2932,7 +3064,7 @@ function renderMonth() {
       <div class="rnote"><i class="pdot ok"></i> gets the rota on the phone &nbsp; <i class="pdot no-card"></i> not yet${unreached ? ` (${unreached} dealer${unreached === 1 ? "" : "s"}: ${d.owner ? "tap the name and add the card number" : "the owner adds the card number"}; the dealer also needs the app with that card verified)` : ""} &nbsp; <i class="chdot"></i> changed by hand${d.mark ? " &nbsp; NS = no show / no call &nbsp; Hol = holiday" : ""}</div>`}
     </section>
     <div id="schedSum">${markSummary(days)}</div>
-    ${d.people.length ? `<div id="schExp">${exportHtml()}</div>` : ""}`}
+    ${d.people.length ? `${exportBar("month")}` : ""}`}
     ${s.modal ? schedModalHtml() : ""}`;
   bindSchedHead(); showPub(); bindRequests(); bindExport();
   const scr = document.querySelector(".schedScroll");
@@ -3232,7 +3364,7 @@ function bindSchedModal() {
 // Fair for everyone (Leo, 27.12): "over" = what someone dealt above an equal part of the work while on shift, less
 // than nothing = rested more. Whoever is over rests first; more than 1:30 without a break only when there is no other way.
 const LONG_RUN = 90 * 60000;
-const newShare = (dealers) => new Map(dealers.map((d) => [d.id, { all: 0, rest: 0, over: 0, run: 0, off: 0, dbl: 0, last: null, seen: false }]));
+const newShare = (dealers) => new Map(dealers.map((d) => [d.id, { all: 0, rest: 0, over: 0, run: 0, off: 0, dbl: 0, last: null, seen: false, when: new Map() }]));
 function shareStep(st, cols, i, dealers, cells) {
   const c = cols[i], len = c.z - c.a, at = (d) => cells.get(`${d.id}|${i}`), works = (d) => typeof at(d) === "number";
   for (const d of dealers) if (at(d) != null) st.get(d.id).seen = true;
@@ -3243,7 +3375,7 @@ function shareStep(st, cols, i, dealers, cells) {
     const x = st.get(d.id);
     if (!here.includes(d)) { x.run = 0; x.off = 0; x.last = null; continue; }
     x.over -= (len * n) / here.length;
-    if (works(d)) { x.all += len; x.over += len; x.run += len; x.off = 0; x.last = x.prev = at(d); }
+    if (works(d)) { x.all += len; x.over += len; x.run += len; x.off = 0; x.last = x.prev = at(d); x.when.set(at(d), i); }
     else { x.rest += len; x.run = 0; x.last = null; if (++x.off === 2) x.dbl++; }
   }
 }
@@ -3268,8 +3400,14 @@ function cheapest(cost) {
   const out = Array(n).fill(-1); for (let j = 1; j <= m; j++) if (p[j]) out[p[j] - 1] = j - 1;
   return out;
 }
-// after a break nobody goes back to the table they left (Leo, 27.12); only when there is no other way, as with one table
-const BACK = 4;
+// Through all the tables before coming back to one (Leo, 28.12: 3, 6, 8, 11 and only then 3 again), of those the dealer can deal.
+// 0 = the longest ago or never, 1 = the table dealt last. Staying at a table, or going back to it after a break (27.12), costs more
+// still: only when there is no other way. TOUR heavier than this would cost the equal work (tried on 260 nights)
+const TOUR = 2, STAY = 4, BACK = 3;
+function tourOf(x, t, mine) {
+  const w = x.when.get(t), o = mine.filter((u) => u !== t); if (w == null || !o.length) return 0;
+  return o.filter((u) => (x.when.get(u) ?? -1) < w).length / o.length;
+}
 // the table someone left for the break that ends at box i
 function leftAt(r, p, i) { let j = i - 1; while (j >= 0 && typeof r.cells.get(`${p}|${j}`) !== "number") j--; return j >= 0 && j < i - 1 ? r.cells.get(`${p}|${j}`) : null; }
 // Who deals where in each stretch. can(d, t) = knows the game of the table; fix = who goes where in the first stretch.
@@ -3281,8 +3419,11 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     // the higher, the sooner to rest
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
     const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
+    // the next number after the last table, so that everybody goes round the same way
+    const next = (x, t) => { const p = tables.indexOf(x.prev); return p < 0 ? 0 : ((tables.indexOf(t) - p - 1 + tables.length) % tables.length) / tables.length; };
+    const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t))]));
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id), was = open.indexOf(x.last); return !can(d, t) ? NO * 10 : tired(x) + (x.last === t ? 4 : x.last == null && x.prev === t ? BACK : was >= 0 && open[(was + 1) % open.length] === t ? 0 : 0.2); }),
+      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? STAY : x.prev === t ? BACK : 0); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
       ...open.map(() => NO + (open.length - k) * 5000)]);
     const got = cheapest(cost);
@@ -3651,11 +3792,14 @@ function pushMoves(r, list) {
   const i = list[0].i, c = r.cols[i], dealers = rotaDealers(r), tables = rotaTables(r), can = canDeal(r), cells = new Map(r.cells), at = (d) => cells.get(`${d.id}|${i}`);
   if (!dealers.some((d) => typeof at(d) === "number")) return { whole: true, cells: fillRota(r.cols, i, tables, dealers, cells, i + 1, can) };
   const st = rotaShare(r.cols, r.cells, dealers, i + 1), over = (d) => st.get(d.id).over, on = dealers.filter((d) => !d.away && d.from <= Date.now() && d.to >= c.z), put = (d, v) => cells.set(`${d.id}|${i}`, v); let done = 0;
+  const mine = (d) => tables.filter((t) => can(d, t));
   for (const { d, t } of list) put(d, t);
   for (const { d, t } of list) {
     if (at(d) !== t) { done++; continue; } // moved by the one before
     const stays = on.some((x) => x.id === d.id), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x.id !== d.id && typeof at(x) !== "number" && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
-    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => over(b) - over(a));
+    // the one who dealt most rests, and rather at a table the pushed dealer has not been at for long
+    const fit = (y) => over(y) / (c.z - c.a) - TOUR * tourOf(st.get(d.id), at(y), mine(d));
+    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && can(d, at(y))).sort((a, b) => fit(b) - fit(a));
     if (rest) {
       const y = stays && others[0];
       if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
@@ -3846,6 +3990,7 @@ function renderRota() {
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       ${free.length ? `<div class="row" style="margin-top:12px"><select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>` : ""}
     </section>`}
+    ${r.people && r.cells.size ? exportBar("rota") : ""}
     ${r.pick ? rotaPickHtml(r, dealers) : r.ask ? rotaAskHtml(r) : who ? whoHtml(r, who) : ""}`;
   bindSchedHead();
   const by = (id) => document.getElementById(id), scr = document.querySelector(".schedScroll");
@@ -3854,6 +3999,7 @@ function renderRota() {
   by("qPrev").onclick = () => go(dayAt(r.day, -1)); by("qNext").onclick = () => go(dayAt(r.day, 1));
   if (by("qToday")) by("qToday").onclick = () => go(rotaToday());
   by("qConfirm").onclick = () => confirmRota(r);
+  bindExport();
   if (!r.people) return;
   document.querySelectorAll("[data-every]").forEach((b) => (b.onclick = () => { setEvery(r, Number(b.dataset.every)); localStorage.setItem("palms-rota-every", r.every); schedScrollReset(); renderRota(); }));
   by("qBlank").onclick = () => planRota(r, false); by("qFill").onclick = () => planRota(r, true); by("qUndo").onclick = () => undoRota(r);
