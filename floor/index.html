@@ -3931,9 +3931,9 @@ function planRota(r, fill) {
   const tables = rotaTables(r), a = r.cols.findIndex((c) => c.a === r.from);
   if (fill && !tables.length) return toast("No table is open. Choose a number first");
   if (a < 0 || (r.day === rotaToday() && nextChange(r) < 0)) return toast("The day of the rota is over");
-  // a push is due: Fill does it at once, in the turn that is running (Leo, 27.12)
+  // a push is due and the turn that is running was never written: Fill writes that one (Leo, 27.12). Otherwise always the next
   const push = fill ? pushTip(r) : null, c = push && r.cols[push.i];
-  if (push?.moves && !push.soon) { keepRota(r, `Push ${hm(c.a)}`); r.cells = push.moves.cells; toast(`Push: filled ${hm(c.a)}–${hm(c.z)}`); }
+  if (push && !push.soon) { keepRota(r, `Push ${hm(c.a)}`); r.cells = push.cells; toast(`Push: filled ${hm(c.a)}–${hm(c.z)}`); }
   else if (fill) { keepRota(r, `Fill ${hm(r.from)}`); fillRota(r.cols, a, tables, rotaDealers(r), r.cells, a + 1, canDeal(r), null, idleOf(r)); toast(`Filled ${hm(r.from)}–${hm(r.to)}`); }
   else {
     // what has begun stays, everything ahead goes
@@ -3968,8 +3968,10 @@ function closedAdvice(r) {
 // PUSH (Leo, 27.12): more than half an hour at one table, or 40 minutes when they change every 20, and somebody has to take over. Who sits where now: as written, and where
 // the next turn is not written yet, whoever was there last is still there (for 2 hours; after that nobody keeps this rota)
 const pushAfter = (r) => (r.every === 20 ? 40 : 30) * 60000;
-// the next change is so near that the push waits for it
-const pushSoon = (r, i, now) => !!r.cols[i + 1] && r.cols[i + 1].a - now <= (r.every * 60000) / 3;
+// the push waits for the next change when that is near, or when the turn that is running is written: it stands as they sit, also after
+// somebody took the wrong table and it was put right by hand (Leo, 28.12)
+const written = (r, i) => (r.people || []).some((p) => typeof r.cells.get(`${p.id}|${i}`) === "number");
+const pushSoon = (r, i, now) => written(r, i) || (!!r.cols[i + 1] && r.cols[i + 1].a - now <= (r.every * 60000) / 3);
 function whoSits(r, now) {
   const i = r.day === rotaToday() && r.people ? r.cols.findIndex((c) => c.a <= now && c.z > now) : -1; if (i < 0) return [];
   const dealers = rotaDealers(r), open = openNow(), at = (d, j) => r.cells.get(`${d.id}|${j}`), out = [];
@@ -3993,44 +3995,15 @@ function pushesNow(r, now = Date.now()) {
   }
   return out;
 }
-// who goes where: the whole turn when it is not written yet, otherwise only the people concerned: they go to another table, on
-// break only after 1:30 without one. null = nobody can
-function pushMoves(r, list) {
-  const i = list[0].i, c = r.cols[i], dealers = rotaDealers(r), tables = rotaTables(r), can = canDeal(r), idle = idleOf(r), none = (t) => idle(t, c), cells = new Map(r.cells), at = (d) => cells.get(`${d.id}|${i}`);
-  if (!dealers.some((d) => typeof at(d) === "number")) return { whole: true, cells: fillRota(r.cols, i, tables, dealers, cells, i + 1, can, null, idle) };
-  const st = rotaShare(r.cols, r.cells, dealers, i + 1, null, idle), over = (d) => st.get(d.id).over, on = dealers.filter((d) => !d.away && d.from <= Date.now() && d.to >= c.z), put = (d, v) => cells.set(`${d.id}|${i}`, v); let done = 0;
-  const mine = (d) => tables.filter((t) => can(d, t));
-  for (const { d, t } of list) put(d, t);
-  for (const { d, t } of list) {
-    if (at(d) !== t) { done++; continue; } // moved by the one before
-    const stays = on.some((x) => x.id === d.id), was = (x) => (leftAt(r, x.id, i) === t ? 1 : 0), rest = on.filter((x) => x.id !== d.id && !busy(at(x)) && can(x, t)).sort((a, b) => was(a) - was(b) || over(a) - over(b))[0];
-    // nobody rests, but somebody sits at a table without a game: the two change, no game stops
-    const waits = rest || on.find((x) => x.id !== d.id && typeof at(x) === "number" && tables.includes(at(x)) && none(at(x)) && can(x, t));
-    // the one who dealt most rests, and rather at a table the pushed dealer has not been at for long
-    const fit = (y) => over(y) / (c.z - c.a) - TOUR * tourOf(st.get(d.id), at(y), mine(d));
-    const others = on.filter((y) => y.id !== d.id && y !== rest && typeof at(y) === "number" && at(y) !== t && tables.includes(at(y)) && !none(at(y)) && can(d, at(y))).sort((a, b) => fit(b) - fit(a));
-    if (rest) {
-      const y = stays && !tables.some(none) && others[0]; // with an empty table open: straight to the break
-      if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
-      put(rest, t); done++;
-    } else if (waits) { const u = at(waits); put(waits, t); put(d, stays && idle.send?.has(u) && can(d, u) ? u : "B"); done++; }
-    else {
-      // who rests does not deal this game: he takes the table of somebody who does, and that one comes here
-      const off = on.filter((x) => x.id !== d.id && !busy(at(x))).sort((a, b) => over(a) - over(b));
-      for (const y of on) { const u = at(y), x = y.id !== d.id && typeof u === "number" && u !== t && tables.includes(u) && can(y, t) && off.find((o) => can(o, u)); if (x) { put(x, u); put(y, t); put(d, "B"); done++; break; } }
-    }
-  }
-  return done ? { whole: false, cells } : null;
-}
 function pushTip(r) {
   const list = pushesNow(r); if (!list.length) return null;
   const now = Date.now(), soon = pushSoon(r, list[0].i, now), i = list[0].i + (soon ? 1 : 0), dealers = rotaDealers(r), long = list.length > 3;
-  const m = soon ? { whole: true, cells: fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r), null, idleOf(r)) } : pushMoves(r, list), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
-  const to = (d) => { const v = m.cells.get(`${d.id}|${i}`); return typeof v === "number" ? `goes to T${v}` : "goes on break"; };
-  const line = ({ d, t, time }) => { const x = m && dealers.find((o) => o.id !== d.id && m.cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
-  const also = m && !m.whole ? dealers.filter((o) => !list.some((p) => p.d.id === o.id) && !list.some((p) => m.cells.get(`${o.id}|${i}`) === p.t) && m.cells.get(`${o.id}|${i}`) !== r.cells.get(`${o.id}|${i}`)).map((o) => `${esc(o.name)} ${to(o)}.`).join(" ") : "";
-  const html = long ? `<b>Push ${list.map((p) => `T${p.t}`).join(", ")}</b> · the same dealers for ${durText(Math.max(...list.map((p) => p.time)))}.${list.some((p) => p.open) && !soon ? ` The turn from ${hm(r.cols[i].a)} is not written yet.` : ""}` : list.map(line).join("<br>") + (also ? ` ${also}` : "");
-  return { key: list.map((p) => `${p.d.id}|${p.t}`).join(), html, moves: m && (m.whole || String([...m.cells]) !== String([...r.cells])) ? m : null, i, soon };
+  if (!r.cols[i]) return null; // the last turn of the day
+  const cells = fillRota(r.cols, i, rotaTables(r), dealers, new Map(r.cells), i + 1, canDeal(r), null, idleOf(r)), when = soon ? `At ${hm(r.cols[i].a)} ` : "";
+  const to = (d) => { const v = cells.get(`${d.id}|${i}`); return typeof v === "number" ? `goes to T${v}` : "goes on break"; };
+  const line = ({ d, t, time }) => { const x = dealers.find((o) => o.id !== d.id && cells.get(`${o.id}|${i}`) === t); return `<b>Push T${t}</b> · ${esc(d.name)} has dealt there for ${durText(time)}. ${x ? `${when}${esc(x.name)} takes T${t}, ${esc(d.name)} ${to(d)}.` : "Nobody is free to take over."}`; };
+  const html = long ? `<b>Push ${list.map((p) => `T${p.t}`).join(", ")}</b> · the same dealers for ${durText(Math.max(...list.map((p) => p.time)))}.${list.some((p) => p.open) && !soon ? ` The turn from ${hm(r.cols[i].a)} is not written yet.` : ""}` : list.map(line).join("<br>");
+  return { key: list.map((p) => `${p.d.id}|${p.t}`).join(), html, cells, i, soon };
 }
 // everybody deals and nobody can go on break (Leo, 27.12): said from 1:30 without one, with who comes next. Not for one dealer alone
 function breakTip(r, now = Date.now()) {
@@ -4176,7 +4149,7 @@ function renderRota() {
   const shut = r.day !== rotaToday() ? [] : [...new Set([...r.cells].filter(([k, t]) => typeof t === "number" && !tables.includes(t) && !r.off.has(t) && r.cols[Number(k.split("|")[1])].a > now).map(([, t]) => t))].sort((a, b) => a - b);
   const idle = idleOf(r);
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers, r.cols.length, null, idle);
-  const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
+  const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest + x.wait ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break${x.wait ? ` · ${durText(x.wait)} at an empty table` : ""}</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end) || (d.h == null && r.notes[outKey(d.id)])) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
