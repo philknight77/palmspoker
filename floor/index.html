@@ -3571,18 +3571,26 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     const none = (t) => idle(t, c), only = (t) => none(t) && !idle.send?.has(t), open = tables.filter((t) => ![...set.values()].includes(t));
     // the higher, the sooner to rest
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
-    const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
+    // (changes every 20: with more people than pushes, whoever has rested longest comes first)
+    const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 - (2 * len <= AT_ONE + 1000 ? 2 * Math.max(0, x.off - 1) : 0) + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
     // the next number after the last table, so that everybody goes round the same way
     const next = (x, t) => { const p = tables.indexOf(x.prev); return p < 0 ? 0 : ((tables.indexOf(t) - p - 1 + tables.length) % tables.length) / tables.length; };
     const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t) && !none(t))]));
     // With an empty table there are more people than games: from a game, and from the empty table too, straight to the break;
     // nobody deals two turns in a row (Leo, 28.12). A dealer asked for at the empty table: of those who rested, whoever dealt more
     const was = satBefore(cols, cells, dealers, i), sat = (d) => { const t = was.get(d.id); return t != null && only(t); }, spare = tables.some(none);
+    // Changes every 20 minutes: 40 at one table, two turns, and only then a push (Leo, 29.12). About half of the tables change at a
+    // time, so that somebody can always go on break: when too few are due (after a change from 30), whoever is most tired goes after one turn
+    const live = open.filter((t) => !none(t)), stays = new Set(free.filter((d) => { const x = st.get(d.id); return live.includes(x.last) && can(d, x.last) && x.one + len <= AT_ONE + 1000; }).map((d) => d.id));
+    if (stays.size) {
+      const come = free.filter((d) => st.get(d.id).last == null), more = (come.length && Math.floor(live.length / 2)) - (live.length - stays.size);
+      if (more > 0) free.filter((d) => stays.has(d.id) && come.some((x) => can(x, st.get(d.id).last))).sort((a, b) => tired(st.get(b.id)) - tired(st.get(a.id))).slice(0, more).forEach((d) => stays.delete(d.id));
+    }
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) || (only(t) && (was.has(d.id) || x.up > 0)) ? NO * 10 : none(t) ? 0.3 * tired(x) + (2 * x.wait) / len + (x.last != null ? 30 : 0) + (2 * x.up) / len : (x.last != null ? (spare ? 500 : REST) : sat(d) ? 250 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
+      ...free.map((d) => { const x = st.get(d.id); return stays.has(d.id) && x.last === t ? tired(x) - 300 : !can(d, t) || (only(t) && (was.has(d.id) || x.up > 0)) ? NO * 10 : none(t) ? 0.3 * tired(x) + (2 * x.wait) / len + (x.last != null ? 30 : 0) + (2 * x.up) / len : (x.last != null ? (spare ? 500 : REST) : sat(d) ? (2 * len <= AT_ONE + 1000 ? 40 : 250) : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
       // (100 = less than what it costs to take anybody from a game or back from the empty table)
-      ...open.map(() => only(t) ? 100 + open.length - k : (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
+      ...open.map(() => only(t) ? (2 * len <= AT_ONE + 1000 ? 60 : 100) + open.length - k : (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
     // the cheapest one without a circle: each way to break the circle is tried, the best first
     const row = new Map(free.map((d, j) => [d.id, j]));
     const solve = (ban) => { const m = ban.length ? cost.map((r) => [...r]) : cost; for (const [k, j] of ban) m[k][j] = NO * 10; const g = cheapest(m); return { ban, g, sum: g.reduce((a, j, k) => a + m[k][j], 0) }; };
@@ -3634,6 +3642,8 @@ function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER, pair
     for (let i = Math.max(0, from); i < end; i++) {
       const c = cols[i], t = at(hi, i);
       if (over(hi) - over(lo) < 2 * (c.z - c.a) - 1000 || skip?.(i)) continue;
+      // changes every 20 minutes: the 40 at one table are not cut in two
+      if (2 * (c.z - c.a) <= AT_ONE + 1000 && (at(hi, i - 1) === t || at(hi, i + 1) === t)) continue;
       if (typeof t !== "number" || busy(at(lo, i)) || !(lo.from <= c.a && lo.to >= c.z) || !can(lo, t) || at(lo, i - 1) === t || at(lo, i + 1) === t || run(lo, i) > most + 1000 || (!loose && back(hi, lo, i, t)) || !fine(hi, lo, i, t)) continue;
       return { i, hi, lo, t };
     }
@@ -3769,7 +3779,7 @@ async function undoRota(r) {
     if (j < 0) { r.undos = []; toast("These hours have begun, they stay as they are"); if (here()) renderRota(); return; }
     for (const p of r.people) { const v = r.cells.get(`${p.id}|${i}`); v == null ? cells.delete(`${p.id}|${j}`) : cells.set(`${p.id}|${j}`, v); }
   }
-  const print = (x, c) => JSON.stringify([x.every, [...c].map(String).sort(), [...x.hand].sort(), [...x.off].sort(), [...x.extra].sort(), Object.entries(x.notes).map(String).sort()]);
+  const print = (x, c) => JSON.stringify([x.every, x.cols.map((o) => o.z), [...c].map(String).sort(), [...x.hand].sort(), [...x.off].sort(), [...x.extra].sort(), Object.entries(x.notes).map(String).sort()]);
   if (!u.came && print(u, cells) === print(r, r.cells)) { toast(`${u.text}: that turn has begun, it stays`); if (here()) renderRota(); return; }
   Object.assign(r, { every: u.every, cols: u.cols, cells, notes: u.notes, hand: u.hand, off: u.off, extra: u.extra, stash: null, sent: null, pick: null, ask: null, who: null, back: null });
   localStorage.setItem("palms-rota-every", r.every); saveHand(r);
@@ -3944,7 +3954,9 @@ async function rotaTick() {
 setInterval(rotaTick, 15000);
 // 20 or 30 minutes: the columns ahead are cut again; what was played stays
 function setEvery(r, every) {
-  if (r.every === every) return;
+  // chosen already, but the next turn still has the other length (chosen before 29.12, when it began at the full hour): cut again
+  const nx = r.day === rotaToday() && r.cells.size ? r.cols[nextChange(r)] : null;
+  if (r.every === every && (!nx || nx.z - nx.a === every * 60000)) return;
   keepRota(r, `every ${every} min`);
   const print = () => JSON.stringify([...r.cells]), st = r.stash;
   // straight back to the other length with nothing changed since: exactly as it was
@@ -4003,7 +4015,7 @@ function closedAdvice(r) {
   const at = (d, j) => r.cells.get(`${d.id}|${j}`), over = (d) => st.get(d.id).over;
   for (const x of dealers.filter((d) => typeof at(d, i) === "number" && !tables.includes(at(d, i)) && !r.off.has(at(d, i)) && d.to >= next.z && !isNote(at(d, i + 1))).sort((a, b) => over(a) - over(b))) {
     // whoever rests at the next change anyway needs nobody
-    const y = dealers.filter((d) => !used.has(d.id) && tables.includes(at(d, i)) && !idle(at(d, i), r.cols[i]) && at(d, i + 1) !== "B" && !isNote(at(d, i + 1)) && can(x, at(d, i)) && over(d) - over(x) >= turn - 1000).sort((a, b) => over(b) - over(a))[0];
+    const y = dealers.filter((d) => !used.has(d.id) && tables.includes(at(d, i)) && !idle(at(d, i), r.cols[i]) && at(d, i + 1) !== "B" && !isNote(at(d, i + 1)) && can(x, at(d, i)) && st.get(d.id).one + turn > AT_ONE + 1000 && over(d) - over(x) >= turn - 1000).sort((a, b) => over(b) - over(a))[0];
     if (y) { used.add(y.id); out.push({ x, y, t: at(x, i), to: at(y, i), at: next.a, mine: st.get(x.id).all, theirs: st.get(y.id).all }); }
   }
   return out;
@@ -4136,7 +4148,7 @@ function rotaTips(r, dealers, tables, shut) {
   const list = live.filter((d) => (d.h != null || d.came) && st.get(d.id).all + st.get(d.id).rest > 0).sort((a, b) => over(b) - over(a)), same = (a, b) => a.from === b.from;
   const [hi, lo] = list.map((d) => [d, list.findLast((o) => same(o, d))]).sort((a, b) => over(b[0]) - over(b[1]) - over(a[0]) + over(a[1]))[0] || [];
   // (with a closed table the tables are shared again anyway)
-  if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= 2 * turn - 1000) {
+  if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= Math.max(2 * turn, HOUR) - 1000) {
     const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half, idle, (a, b) => list.includes(a) && list.includes(b) && same(a, b)), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
     const done = nx >= 0 && at(hi, nx) === "B" && dealers.some((d) => typeof at(d, nx) === "number");
     // beside an empty table Fill gives no double break to even it out: nothing to do, nothing to say
