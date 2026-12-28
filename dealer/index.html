@@ -196,7 +196,9 @@
   .pick2 button { width: min(34vw, 46vh); height: min(34vw, 46vh); border-radius: 50%; border: 4px solid #e9c776; color: #f6e3ae; background: radial-gradient(circle at 50% 35%, rgba(58,44,16,.94), rgba(12,10,6,.94) 72%);
     box-shadow: 0 0 44px rgba(233,199,118,.4), inset 0 0 34px rgba(233,199,118,.16); display: flex; flex-direction: column; align-items: center; justify-content: center; }
   .pick2 b { font: 400 min(19vw, 26vh)/.95 "Digital-7 Mono", Inter, monospace; }
-  .pick2 span { font: 400 min(2.3vw, 3vh) Jost, system-ui, sans-serif; letter-spacing: .3em; margin-right: -.3em; }
+  .pick2 span { font: 500 min(1.9vw, 2.6vh) Jost, system-ui, sans-serif; letter-spacing: .08em; white-space: nowrap; }
+  #clk .rules { font: 400 clamp(17px, 3.4vh, 34px) Jost, system-ui, sans-serif; letter-spacing: .3em; color: #e9c776; text-align: center; }
+  #clk .rules i { display: block; font-style: normal; font-size: .62em; font-weight: 600; letter-spacing: .22em; color: #fff; margin-top: 6px; }
   .seeTable { border: 1px solid rgba(255,255,255,.22); background: rgba(20,20,26,.9); color: var(--text); border-radius: 999px; padding: 15px 28px; font-size: 16px; font-weight: 700; }
   body[data-clk="who"] #clk { display: flex; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; align-items: center; gap: 16px; background: #1a0509; border: 2px solid #ff073a; border-radius: 999px;
     padding: 10px 12px 10px 24px; font-size: 17px; font-weight: 800; white-space: nowrap; box-shadow: 0 0 26px rgba(255,7,58,.5); }
@@ -226,7 +228,7 @@
     #clk .mid { grid-column: 1 / -1; grid-row: 1; }
     #clk .again, #clk .need, #clk .stop { height: 70px; } #clk .again { width: 70px; font-size: 34px; }
     body[data-clk="who"] #clk { font-size: 14px; padding-left: 16px; gap: 8px; } body[data-clk="who"] #clk .cancel { padding: 11px 14px; }
-    .pick2 button { width: 40vw; height: 40vw; } .pick2 b { font-size: 21vw; } .pick2 span { font-size: 3.2vw; }
+    .pick2 button { width: 40vw; height: 40vw; } .pick2 b { font-size: 21vw; } .pick2 span { font-size: 2.6vw; }
   }
   /* Change table (28.12) */
   .ptable.busy { opacity: .45; cursor: default; } .ptable.busy:hover { transform: none; border-color: #2c2c33; }
@@ -445,7 +447,7 @@ async function moveTo(no) {
   } finally { state.moving = null; render(); }
 }
 
-// ── Palms Clock (Triton Tempo): the table's clock, kept on the server ──
+// ── Palms Tempo: the table's clock, kept on the server ──
 async function loadTempo() {
   const no = state.open;
   const at = no != null ? atTable(no) : null;
@@ -518,7 +520,7 @@ function pauseClk() {
 // the player who needs the time bank: from the tap his own time runs, on the big clock
 async function startBank(seat) {
   const left = state.tempo?.banks?.[seat];
-  if (left === 0) return toast(`Seat ${seat} has no time bank left`);
+  if (left === 0) return toast(`Seat ${seat} has no time bank left: the hand is dead. No bet to call = check`);
   const t = document.getElementById("toast"); if (t) t.style.display = "none";
   const was = base;
   base = null; state.who = false;
@@ -529,15 +531,17 @@ document.fonts?.load?.('400 40px "Digital-7 Mono"').catch(() => {});
 const clkEl = document.createElement("div");
 clkEl.id = "clk"; document.body.appendChild(clkEl);
 let clkKey = "", lastPhase = null;
+// which time banks this tournament has (the server says: Festival or Daily)
+const rulesName = () => { const r = state.tempo?.rules; return r === "daily" ? "DAILY" : r === "festival" ? `FESTIVAL${state.tempo.turbo ? " · TURBO" : ""}` : ""; };
 const again = `<button class="again" data-secs="20" aria-label="20 seconds">20</button><button class="again" data-secs="30" aria-label="30 seconds">30</button>`;
 function drawClk() {
   const mode = clkMode(), c = mode === "bank" ? bankNow() : null;
-  const key = `${mode}|${c?.seat_no ?? ""}`;
+  const key = `${mode}|${c?.seat_no ?? ""}|${mode === "pick" ? rulesName() : ""}`;
   if (key !== clkKey) {
     clkKey = key; document.body.dataset.clk = mode;
     clkEl.removeAttribute("data-ph");
     clkEl.innerHTML = mode === "pick"
-      ? `<div class="pick2">${[20, 30].map((n) => `<button data-secs="${n}"><b>${n}</b><span>SECONDS</span></button>`).join("")}</div><button class="seeTable">Show the table</button>`
+      ? `<div class="rules">PALMS TEMPO<i>${rulesName()}</i></div><div class="pick2">${[[20, "PRE-FLOP"], [30, "FLOP · TURN · RIVER"]].map(([n, w]) => `<button data-secs="${n}"><b>${n}</b><span>${w}</span></button>`).join("")}</div><button class="seeTable">Show the table</button>`
       : mode === "who" ? `<span>Tap the player who needs the time bank</span><button class="cancel">Cancel</button>`
       : mode === "off" ? ""
       : `<button class="far" aria-label="Pause"><span class="farT"></span><span class="farN"></span></button>
@@ -565,7 +569,7 @@ function drawClk() {
   clkEl.dataset.ph = paused ? "paused" : ph === "base" && ms <= 5000 ? "warn" : ph;
   const put = (q, v) => { const e = clkEl.querySelector(q); if (e.textContent !== v) e.textContent = v; };
   put(".farN", txt); put(".near b", txt); put(".near span", paused ? "PAUSED" : c ? near : ph === "ask" ? "TIME" : near);
-  put(".farT", paused ? "PAUSED" : c ? `TIME BANK · ${near}` : "");
+  put(".farT", paused ? "PAUSED" : c ? (ph === "out" ? `${near} · HAND IS DEAD, NO BET = CHECK` : `TIME BANK · ${near}`) : "");
   fitFar(txt);
   if (ph !== lastPhase) {
     if (ph === "ask") beep(660, 250);
@@ -769,10 +773,10 @@ function renderTable(no) {
     : tp.enabled
     ? `<div class="tempoBar">
         ${tp.tournamentOn ? "" : `<button class="tbtn small" id="clkOff">Turn the shot clock off at this table</button>`}
-        ${state.role === "floor" ? `<button class="tbtn ${tp.tournamentOn ? "on" : ""} small" id="tempoSwitch">${tp.tournamentOn ? `Palms Clock ON · all tables${tp.turbo ? " · turbo" : ""}` : "Turn on for all tables"}</button>` : ""}
+        ${state.role === "floor" ? `<button class="tbtn ${tp.tournamentOn ? "on" : ""} small" id="tempoSwitch">${tp.tournamentOn ? `Palms Tempo ON · all tables${tp.turbo ? " · turbo" : ""}` : "Turn on for all tables"}</button>` : ""}
       </div>`
     : state.role === "floor"
-    ? `<div class="tempoBar"><button class="tbtn" id="tempoSwitch">⏱ Turn Palms Clock on for this tournament</button></div>`
+    ? `<div class="tempoBar"><button class="tbtn" id="tempoSwitch">⏱ Turn Palms Tempo on for this tournament</button></div>`
     : `<div class="tempoOff">Shot clock is off at this table — tap ⏱ bottom-left to turn it on</div>`;
   $app.innerHTML = `
     <div class="topbar">
@@ -816,8 +820,8 @@ function renderTable(no) {
     const sw = document.getElementById("tempoSwitch");
     if (sw) sw.onclick = () => {
       const on = !tp.tournamentOn;
-      if (!on && !confirm("Turn Palms Clock off for this tournament?")) return;
-      tempoAction({ action: "tempo-enable", eventId: at.t.id, on }, on ? "Palms Clock on" : "Palms Clock off");
+      if (!on && !confirm("Turn Palms Tempo off for this tournament?")) return;
+      tempoAction({ action: "tempo-enable", eventId: at.t.id, on }, on ? "Palms Tempo on" : "Palms Tempo off");
     };
   }
   if (state.edit) bindEdit(at);
@@ -1158,7 +1162,7 @@ setInterval(async () => {
 // A new version of this page loads by itself (16.12: no walking round the
 // tablets): every 3 min the page is read again, and when its BUILD differs the
 // tablet reloads — not while a stack is typed or a player is on the clock.
-const BUILD = "2026-12-28a";
+const BUILD = "2026-12-28b";
 setInterval(async () => {
   if (document.hidden) return;
   try {
