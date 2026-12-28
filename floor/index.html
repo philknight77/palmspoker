@@ -607,7 +607,7 @@
   .tp.on { background: var(--goldGrad); border-color: transparent; color: var(--ink); }
   .tgames { display: flex; flex-wrap: wrap; gap: 8px; }
   .tg { display: inline-flex; align-items: center; gap: 8px; background: var(--card2); border-radius: 10px; padding: 6px 10px; font-size: 12px; color: var(--sec); min-height: 36px; }
-  .tg b { color: var(--gold); } .tgE { font-style: normal; color: #ffb4a0; font-weight: 700; }
+  .tg b { color: var(--gold); } .tgS { border: 1px dashed #8a4a3c; background: none; color: #ffb4a0; border-radius: 10px; padding: 6px 10px; min-height: 36px; font: 700 12px/1 inherit; font-family: inherit; font-size: 12px; cursor: pointer; margin-left: -4px; } .tgS.on { border: 1px solid #e9c776; color: #f6e3ae; }
   button.tg { border: 1px dashed #8a6a2c; font-family: inherit; cursor: pointer; } button.tg:hover { color: var(--text); }
   .tip { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; margin: 0 0 10px; padding: 9px 12px; border-radius: 12px; border: 1px solid rgba(255,154,92,.35); background: rgba(255,154,92,.08); color: #ffc9a3; font-size: 13px; line-height: 1.5; }
   .tip b { color: #ffe3cf; } .tip .btn { flex: none; } .tip.bad { border-color: rgba(255,110,100,.4); background: rgba(255,90,80,.09); color: #ffb9b2; }
@@ -3446,22 +3446,24 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
   const st = rotaShare(cols, cells, dealers, from, null, idle), NO = 1e6;
   for (let i = from; i < end; i++) {
     const c = cols[i], len = c.z - c.a, set = (i === from && fix) || new Map();
-    const here = dealers.filter((d) => d.from <= c.a && d.to >= c.z), kept = (d) => !set.has(d.id) && isNote(cells.get(`${d.id}|${i}`)), free = here.filter((d) => !set.has(d.id) && !kept(d)), open = tables.filter((t) => ![...set.values()].includes(t));
+    const here = dealers.filter((d) => d.from <= c.a && d.to >= c.z), kept = (d) => !set.has(d.id) && isNote(cells.get(`${d.id}|${i}`)), free = here.filter((d) => !set.has(d.id) && !kept(d));
+    // a table without a game gets nobody (Leo, 28.12), unless the floor asked for a dealer there (idle.send)
+    const none = (t) => idle(t, c), open = tables.filter((t) => ![...set.values()].includes(t) && (!none(t) || idle.send?.has(t)));
     // the higher, the sooner to rest
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
     const tired = (x) => (x.over / len) * 10 + x.run / len - Math.min(x.dbl, 5) * 0.3 + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
     // the next number after the last table, so that everybody goes round the same way
     const next = (x, t) => { const p = tables.indexOf(x.prev); return p < 0 ? 0 : ((tables.indexOf(t) - p - 1 + tables.length) % tables.length) / tables.length; };
-    const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t))]));
-    // With an empty table open there are more people than games: from a game straight to the break, nobody deals two turns in a
-    // row (Leo, 28.12). To the empty table goes, of those who rested, whoever dealt more; from a game only when nobody else is left
-    const none = (t) => idle(t, c), spare = tables.some(none);
+    const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t) && !none(t))]));
+    // With an empty table there are more people than games: from a game, and from the empty table too, straight to the break;
+    // nobody deals two turns in a row (Leo, 28.12). A dealer asked for at the empty table: of those who rested, whoever dealt more
+    const was = satBefore(cols, cells, dealers, i), sat = (d) => { const t = was.get(d.id); return t != null && none(t) && !idle.send?.has(t); }, spare = tables.some(none);
     const cost = open.map((t, k) => [
-      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : none(t) ? 0.3 * tired(x) + (x.last != null ? 30 : 0) + (2 * x.up) / len : (spare && x.last != null ? 500 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
+      ...free.map((d) => { const x = st.get(d.id); return !can(d, t) ? NO * 10 : none(t) ? 0.3 * tired(x) + (x.last != null ? 30 : 0) + (2 * x.up) / len : (spare && x.last != null ? 500 : sat(d) ? 250 : 0) + tired(x) + TOUR * tourOf(x, t, mine.get(d.id)) + 0.1 * next(x, t) + (x.last === t ? (x.one + len > AT_ONE + 1000 ? STAY : STAY40) : x.prev === t ? BACK : 0); }),
       // a table without a dealer: only when there is nobody for it, the last ones first
       ...open.map(() => (none(t) ? NO / 2 : NO) + (open.length - k) * 5000)]);
     // the cheapest one without a circle: each way to break the circle is tried, the best first
-    const was = satBefore(cols, cells, dealers, i), row = new Map(free.map((d, j) => [d.id, j]));
+    const row = new Map(free.map((d, j) => [d.id, j]));
     const solve = (ban) => { const m = ban.length ? cost.map((r) => [...r]) : cost; for (const [k, j] of ban) m[k][j] = NO * 10; const g = cheapest(m); return { ban, g, sum: g.reduce((a, j, k) => a + m[k][j], 0) }; };
     const goes = (g) => { const by = new Map(set); g.forEach((j, k) => { if (j >= 0 && j < free.length) by.set(free[j].id, open[k]); }); return (p) => by.get(p); };
     let got = null;
@@ -3492,7 +3494,8 @@ function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER) {
   // no game stops for it, and with an empty table open nobody gets two turns in a row
   const fine = (hi, lo, i, t) => {
     const to = (j) => (p) => (j === i && p === hi.id ? "B" : j === i && p === lo.id ? t : cells.get(`${p}|${j}`)), plays = (j) => { const v = at(lo, j); return typeof v === "number" && !!cols[j] && !idle(v, cols[j]); };
-    if (idle(t, cols[i]) || ([...cells].some(([k, v]) => typeof v === "number" && Number(k.split("|")[1]) === i && idle(v, cols[i])) && (plays(i - 1) || plays(i + 1)))) return false;
+    const p0 = cols[i - 1] ? at(lo, i - 1) : null; if (typeof p0 === "number" && idle(p0, cols[i - 1]) && !idle.send?.has(p0)) return false; // from the empty table: on break
+    if (idle(t, cols[i]) || (idle.tables?.some((t) => idle(t, cols[i])) && (plays(i - 1) || plays(i + 1)))) return false;
     if (pushLoop(satBefore(cols, cells, dealers, i), to(i), (x) => idle(x, cols[i]))) return false;
     const was = new Map(dealers.map((d) => [d.id, to(i)(d.id)]).filter(([, v]) => typeof v === "number"));
     return !cols[i + 1] || !pushLoop(was, to(i + 1), (x) => idle(x, cols[i + 1]));
@@ -3533,15 +3536,21 @@ const durText = (ms) => { const m = Math.round(ms / 60000), h = Math.floor(m / 6
 // the tables of the rota (Leo, 27.12): today the ones open now, by themselves; a closed one only when its number
 // is tapped (hand), and an open one can be taken off (off). Another day has only the tapped ones
 const openNow = () => [...new Set([...state.tables.filter((t) => t.is_running && t.table_no > 0).map((t) => t.table_no), ...(state.tourneys || []).flatMap((t) => [...t.byTable.keys()]).filter((n) => n > 0 && n < 100)])];
-// An open cash table with 0 players under Tables has no game yet. When it was so is kept on this computer (a = since, z = last seen so)
-const isEmpty = (no) => { const t = runningAt(no); return !!t && !(t.seats_taken > 0) && !tourneyAt(no); };
+// A table of today's rota without a game: open with 0 players under Tables, or only chosen here and not open. When it was so is
+// kept on this computer (a = since, z = last seen so); send = the floor wants a dealer there all the same
+const noGame = (no) => !(runningAt(no)?.seats_taken > 0) && !tourneyAt(no);
+const isEmpty = (r, no) => r.day === rotaToday() && rotaTables(r).includes(no) && noGame(no);
+const sendKey = (r) => `palms-rota-send:${state.venue}:${r.day}`;
+const sendTo = (r) => { try { return new Set((JSON.parse(localStorage.getItem(sendKey(r))) || []).filter((n) => isEmpty(r, n))); } catch { return new Set(); } };
+function toggleSend(r, no) { const s = sendTo(r); s.delete(no) || s.add(no); try { localStorage.setItem(sendKey(r), JSON.stringify([...s])); } catch {} renderRota(); }
 function idleOf(r) {
   if (r.day !== rotaToday()) return NEVER;
+  const all = rotaTables(r), empty = new Set(all.filter(noGame));
   const key = `palms-rota-empty:${state.venue}`, now = Date.now(); let log = {}; try { log = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
-  for (const n of openNow()) { const e = log[n]; if (!isEmpty(n)) { if (e) e.done = true; } else if (!e || e.done || now - e.z > 3 * HOUR) log[n] = { a: now, z: now }; else e.z = now; }
+  for (const n of new Set([...all, ...openNow()])) { const e = log[n]; if (!empty.has(n)) { if (e) e.done = true; } else if (!e || e.done || now - e.z > 3 * HOUR) log[n] = { a: now, z: now }; else e.z = now; }
   for (const n in log) if (now - log[n].z > 24 * HOUR) delete log[n];
   try { localStorage.setItem(key, JSON.stringify(log)); } catch {}
-  return (t, c) => { const e = log[t], mid = (c.a + c.z) / 2; return isEmpty(t) ? c.z > now || mid >= e.a : !!e && mid >= e.a && mid <= e.z; };
+  return Object.assign((t, c) => { const e = log[t], mid = (c.a + c.z) / 2; return empty.has(t) ? c.z > now || mid >= e.a : !!e && mid >= e.a && mid <= e.z; }, { send: sendTo(r), tables: all });
 }
 // how long ago a game was still missing there: the time before it is not dealing
 const gameSince = (r, t) => { let e; try { e = (JSON.parse(localStorage.getItem(`palms-rota-empty:${state.venue}`)) || {})[t]; } catch {} return Math.max(r.since?.[t] || 0, e?.z || 0); };
@@ -3790,7 +3799,7 @@ async function setCame(r, p, at, { undo, gives } = {}) {
 // the shifts begin while the page stands open: who has started lights up
 // and a table that opens or closes comes in or goes out by itself
 // the tables and what is played there: also a game that changes is shown by itself
-const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}${r.day === rotaToday() && isEmpty(n) ? " 0" : ""}`).join("|");
+const tablesShown = (r) => rotaTables(r).map((n) => `${n} ${gameIn(r, n)}${isEmpty(r, n) ? " 0" : ""}`).join("|");
 async function rotaTick() {
   const r = state.sched?.rota, idle = () => r?.people && state.sched.rota === r && !r.pick && !r.ask && !r.who && !r.busy && !document.hidden && state.view === "schedule" && schedOf().mode === "rota" && !/^(SELECT|INPUT)$/.test(document.activeElement?.tagName);
   if (!idle()) return;
@@ -3830,6 +3839,7 @@ function planRota(r, fill) {
   rotaHours(r);
   const tables = rotaTables(r), a = r.cols.findIndex((c) => c.a === r.from);
   if (fill && !tables.length) return toast("No table is open. Choose a number first");
+  if (fill && a >= 0) { const idle = idleOf(r); if (tables.every((t) => idle(t, r.cols[a]) && !idle.send?.has(t))) return toast("No table has players yet. Put the players in under Tables, or tap \"no dealer\" to send one"); }
   if (a < 0 || (r.day === rotaToday() && nextChange(r) < 0)) return toast("The day of the rota is over");
   // a push is due: Fill does it at once, in the turn that is running (Leo, 27.12)
   const push = fill ? pushTip(r) : null, c = push && r.cols[push.i];
@@ -3913,7 +3923,7 @@ function pushMoves(r, list) {
       const y = stays && !tables.some(none) && others[0]; // with an empty table open: straight to the break
       if (y && st.get(d.id).run < LONG_RUN - 1000) { put(d, at(y)); put(y, "B"); } else put(d, "B");
       put(rest, t); done++;
-    } else if (waits) { const u = at(waits); put(waits, t); put(d, stays && can(d, u) ? u : "B"); done++; }
+    } else if (waits) { const u = at(waits); put(waits, t); put(d, stays && idle.send?.has(u) && can(d, u) ? u : "B"); done++; }
     else {
       // who rests does not deal this game: he takes the table of somebody who does, and that one comes here
       const off = on.filter((x) => x.id !== d.id && !busy(at(x))).sort((a, b) => over(a) - over(b));
@@ -4013,7 +4023,7 @@ function rotaTips(r, dealers, tables, shut) {
   const c0 = r.cols.find((c) => c.a === r.from), on = c0 ? dealers.filter((d) => d.from <= c0.a && d.to >= c0.z) : [];
   if (on.length > 1 && r.day >= rotaToday()) for (const t of tables) { const k = on.filter((d) => can(d, t)); if (k.length < 2) tips.push({ html: `T${t} (${esc(gameIn(r, t))}): ${k.length ? `only ${names(k)} deals it` : "nobody deals it"} of those on shift at ${hm(c0.a)}${k.length ? ", there is nobody to change with" : ""}.` }); }
   // more than the others. An hour still being written (a table and a dealer without a box) does not count yet
-  const half = (i) => ahead(i) && tables.some((t) => !dealers.some((d) => at(d, i) === t)) && dealers.some((d) => d.from <= r.cols[i].a && d.to >= r.cols[i].z && at(d, i) == null);
+  const half = (i) => ahead(i) && tables.some((t) => (!idle(t, r.cols[i]) || idle.send?.has(t)) && !dealers.some((d) => at(d, i) === t)) && dealers.some((d) => d.from <= r.cols[i].a && d.to >= r.cols[i].z && at(d, i) == null);
   const live = dealers.filter((d) => !d.away && (r.day > rotaToday() || (r.day === rotaToday() && d.to > now))), st = rotaShare(r.cols, r.cells, dealers, r.cols.length, half, idle), over = (d) => st.get(d.id).over, turn = r.every * 60000;
   // the next change is written and gives the one who is over a break: it is being evened out already
   const list = live.filter((d) => st.get(d.id).all + st.get(d.id).rest > 0).sort((a, b) => over(b) - over(a)), hi = list[0], lo = list[list.length - 1];
@@ -4071,16 +4081,18 @@ function renderRota() {
   const dealers = rotaDealers(r), tables = rotaTables(r), bad = rotaClashes(r), first = rotaFirst(r), can = canDeal(r); r.shown = tablesShown(r);
   // closed meanwhile (or never opened), and still written for the next changes
   const shut = r.day !== rotaToday() ? [] : [...new Set([...r.cells].filter(([k, t]) => typeof t === "number" && !tables.includes(t) && !r.off.has(t) && r.cols[Number(k.split("|")[1])].a > now).map(([, t]) => t))].sort((a, b) => a - b);
+  const idle = idleOf(r);
   // only where the rota is written: an empty hour is not a mistake
   const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
-  const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
-  const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], idle = idleOf(r), sum = rotaShare(r.cols, r.cells, dealers, r.cols.length, null, idle);
+  const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => (!idle(t, c) || idle.send?.has(t)) && !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
+  const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers, r.cols.length, null, idle);
   const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest + x.wait ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break${x.wait ? ` · ${durText(x.wait)} at an empty table` : ""}</em>` : ""; };
   const free = (r.people || []).filter((p) => p.active && !dealers.some((d) => d.id === p.id) && !isAway(r.mark.get(p.id)));
   const away = (r.people || []).filter((p) => p.active && isAway(r.mark.get(p.id))), stuck = dealers.filter((d) => (d.away || (d.left && d.to < d.end) || (d.h == null && r.notes[outKey(d.id)])) && r.cols.some((c, i) => (r.day === rotaToday() ? c.a : c.z) > now && c.z > d.to && r.cells.has(`${d.id}|${i}`)));
   if (stuck.length) tips.unshift({ bad: true, html: `${stuck.map((d) => `<b>${esc(d.name)}</b> ${d.away ? "is not coming" : `${d.to > now ? "leaves" : "left"} at ${hm(d.to)}`}`).join(", ")} and still ${stuck.length === 1 ? "has" : "have"} tables ahead.`, btn: "Give them to the others", run: () => shareAgain(r) });
   const who = r.who && dealers.find((d) => d.id === r.who && !d.away);
+  const sendBtn = (n) => !isEmpty(r, n) ? "" : `<button class="tgS ${idle.send?.has(n) ? "on" : ""}" data-send="${n}" title="T${n} has no players under Tables. Tap to ${idle.send?.has(n) ? "send nobody there" : "send a dealer there all the same"}">${idle.send?.has(n) ? "dealer goes there" : "no players · no dealer"}</button>`;
   $app.innerHTML = `
     ${topbar("schedule")}
     ${schedHead(s, `<div class="pnav"><button class="round" id="qPrev" title="The day before">‹</button><b>${esc(longDay(r.day))}</b><button class="round" id="qNext" title="The day after">›</button></div>${r.day === rotaToday() ? "" : `<button class="btn" id="qToday">Today</button>`}`,
@@ -4096,7 +4108,7 @@ function renderRota() {
         <div class="undoBox"><span>${esc(r.undos?.at(-1)?.text || "")}</span><button class="btn" id="qUndo" ${r.undos?.length ? "" : "disabled"} title="${r.undos?.length ? `Take back: ${esc(r.undos.at(-1).text)} (Ctrl+Z)` : "Nothing to take back"}">↶ Undo</button><button class="btn" id="qBlank" title="Empty everything ahead">Clear</button><button class="btn gold" id="qFill" title="Writes who goes where from ${hm(turn.a)} to ${hm(turn.z)}">Fill the rota · ${hm(turn.a)}</button></div>
       </div>
       <div class="tpick">${rotaTableNos(r).map((n) => `<button class="tp ${tables.includes(n) ? "on" : ""} ${gameAt(n) ? "opened" : ""}" data-tp="${n}" title="${esc(gameIn(r, n) || "Closed now")}">${n}</button>`).join("")}</div>
-      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}${r.day === rotaToday() && isEmpty(n) ? `<em class="tgE" title="0 players under Tables. Put the players there when the game starts">no players yet</em>` : ""}</span>`).join("")}</div>` : ""}
+      ${tables.length ? `<div class="tgames">${tables.map((n) => r.hand.has(n) ? `<button class="tg" data-ask="${n}" title="Choose the game"><b>T${n}</b>${esc(gameIn(r, n) || "choose the game")}</button>${sendBtn(n)}` : `<span class="tg"><b>T${n}</b>${esc(gameIn(r, n))}</span>${sendBtn(n)}`).join("")}</div>` : ""}
     </section>
     <section class="card" style="margin-top:16px">
       <div class="cardHead"><h3>Rota</h3></div>
@@ -4128,6 +4140,7 @@ function renderRota() {
   by("qGuest").onsubmit = (e) => { e.preventDefault(); addGuest(r, by("qGuestName").value); };
   document.querySelectorAll("[data-tp]").forEach((b) => (b.onclick = () => { const n = Number(b.dataset.tp), open = r.day === rotaToday() && openNow().includes(n); if (!open) { r.ask = n; return renderRota(); } keepRota(r, `T${n} ${r.off.has(n) ? "in" : "out"}`); r.off.has(n) ? r.off.delete(n) : r.off.add(n); saveHand(r); renderRota(); }));
   document.querySelectorAll("[data-ask]").forEach((b) => (b.onclick = () => { r.ask = Number(b.dataset.ask); renderRota(); }));
+  document.querySelectorAll("[data-send]").forEach((b) => (b.onclick = () => toggleSend(r, Number(b.dataset.send))));
   document.querySelectorAll("[data-tip]").forEach((b) => (b.onclick = () => tips[b.dataset.tip].run()));
   document.querySelectorAll("[data-who]").forEach((b) => (b.onclick = () => { const d = dealers.find((x) => x.id === b.dataset.who); r.who = d.id; r.back = null; r.whoEnd = r.day < rotaToday() || !!d.left || (r.day === rotaToday() && now > d.from + 2 * HOUR); renderRota(); }));
   if (who) {
