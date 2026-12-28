@@ -3591,6 +3591,15 @@ function setOut(r, p, at) {
   if (at) for (const [k, t] of [...r.cells]) { const [q, i] = k.split("|"), c = r.cols[i]; if (q === p && c.a >= at && (typeof t === "string" || c.a <= Date.now())) r.cells.delete(k); }
   r.sent = null; saveDraft(r); renderRota();
 }
+// added by mistake or only to try (Leo, 28.12): the row and every box of it go, Undo brings them back
+async function takeOut(r, p) {
+  const name = r.people.find((x) => x.id === p).name;
+  if (r.came?.get(p) && !(await setCame(r, p, ""))) return;
+  keepRota(r, `${name} out of the rota`);
+  r.extra.delete(p); delete r.notes[outKey(p)]; for (const k of [...r.cells.keys()]) if (k.split("|")[0] === p) r.cells.delete(k);
+  r.sent = null; saveDraft(r); toast(`${name} is out of the rota`);
+  if (state.sched?.rota === r && state.view === "schedule" && schedOf().mode === "rota") renderRota();
+}
 // a name written by hand: somebody of ours who is off, a guest from before, or a new one
 async function addGuest(r, text) {
   const name = text.replace(/\s+/g, " ").trim(); if (name.length < 2 || r.adding) return;
@@ -3668,7 +3677,8 @@ function whoHtml(r, d) {
 }
 function outHtml(r, d) {
   const set = r.notes[outKey(d.id)], half = HOUR / 2, from = r.day === rotaToday() ? Math.floor(Date.now() / half) * half : rotaAt(r.day, "15:00");
-  return `<div class="mlabel">Deals until</div><div class="hint">After that hour Fill the rota gives no more tables.</div><div class="hourPick"><button class="btn ${set ? "" : "gold"}" data-out="">To the end</button>${[...new Set([...(set && set < from ? [set] : []), ...halfHours(from, rotaEnd(r.day))])].map((t) => `<button class="btn ${t === set ? "gold" : ""}" data-out="${t}">${hm(t)}</button>`).join("")}</div>`;
+  return `<div class="mlabel">Deals until</div><div class="hint">After that hour Fill the rota gives no more tables.</div><div class="hourPick"><button class="btn ${set ? "" : "gold"}" data-out="">To the end</button>${[...new Set([...(set && set < from ? [set] : []), ...halfHours(from, rotaEnd(r.day))])].map((t) => `<button class="btn ${t === set ? "gold" : ""}" data-out="${t}">${hm(t)}</button>`).join("")}</div>
+    <div class="row"><button class="btn danger" id="rwOut">Take out of the rota</button></div>`;
 }
 // in the row: only what is different from the plan
 function whoNote(r, d) {
@@ -4060,6 +4070,7 @@ function renderRota() {
     document.querySelectorAll("[data-left]").forEach((b) => (b.onclick = () => { const v = b.dataset.left ? Number(b.dataset.left) : null;
       if (v > who.end && ask("left", v, v, (v - who.end) / HOUR)) return;
       if ((v ?? who.end) === who.to) return shut(); save(setLeft, v); }));
+    if (by("rwOut")) by("rwOut").onclick = () => { r.who = r.back = null; document.querySelectorAll(all).forEach((x) => (x.disabled = true)); by("rwOut").disabled = true; takeOut(r, who.id); };
     document.querySelectorAll("[data-out]").forEach((b) => (b.onclick = () => { r.who = r.back = null; const at = Number(b.dataset.out) || 0; at === (r.notes[outKey(who.id)] || 0) ? renderRota() : setOut(r, who.id, at); }));
     document.querySelectorAll("[data-gives]").forEach((b) => (b.onclick = () => { const q = r.back; save(q.kind === "came" ? setCame : setLeft, q.v, b.dataset.gives === "1").then((ok) => { if (ok && q.box && s.rota === r && state.view === "schedule" && s.mode === "rota" && !r.pick && !r.ask && !r.who) { r.pick = q.box; renderRota(); } }); }));
   }
