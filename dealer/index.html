@@ -29,7 +29,7 @@
   html, body { margin: 0; overflow-x: hidden; background: var(--bg); color: var(--text);
     font: 14px/1.45 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
   button { font: inherit; }
-  button, .seat, .clockNum { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button, .seat { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .wrap { max-width: 1500px; margin: 0 auto; padding: 16px 20px 40px; }
   .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
   .topbar img { width: 42px; height: 42px; }
@@ -62,9 +62,6 @@
   .rail { position: absolute; inset: 9% 8%; border-radius: 999px; background: #3a2a1a; border: 4px solid #d8b25e; box-shadow: 0 20px 50px rgba(0,0,0,.5); }
   .felt { position: absolute; inset: calc(9% + 14px) calc(8% + 14px); border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12%; color: #fff; }
   .felt .tno { font-size: clamp(30px, 5.6vw, 66px); font-weight: 900; letter-spacing: 5px; opacity: .95; line-height: 1.05; text-shadow: 0 2px 6px rgba(0,0,0,.35); }
-  /* with the clock running the table number stays on top, the count in the very middle (Leo, 4.12) */
-  /* (16.12: seat 5 now sits over the top of the felt — the table number goes to the side, with the blinds) */
-  .felt.clocking .tno { display: none; }
   .felt .tname { font-size: clamp(16px, 2.6vw, 28px); font-weight: 800; line-height: 1.15; margin-top: 4px; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .felt .lvl { margin-top: 10px; font-size: clamp(12px, 1.6vw, 16px); font-weight: 700; opacity: .9; }
   .felt .blinds { font-size: clamp(22px, 4vw, 44px); font-weight: 900; letter-spacing: .5px; text-shadow: 0 2px 4px rgba(0,0,0,.4); }
@@ -148,15 +145,6 @@
   .intro.s3d .t b { font-weight: 300; color: #e9c776; }
   .intro .t { font-size: clamp(24px, 4.2vw, 44px); font-weight: 800; min-height: 1.3em; text-align: center; padding: 0 16px; }
 
-  /* who is dealing: one tap to change at the table (Leo, 4.12) */
-  .dealerPick { position: relative; }
-  .dealerBtn { border: 1.5px solid var(--pink); background: rgba(233,199,118,.12); color: var(--text); border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 800; cursor: pointer; white-space: nowrap; }
-  .dealerBtn small { color: var(--sec); font-weight: 700; margin-right: 4px; }
-  .dealerMenu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 6px; box-shadow: 0 16px 40px rgba(0,0,0,.6); }
-  .dealerMenu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 700; font-size: 16px; padding: 12px 14px; border-radius: 10px; cursor: pointer; }
-  .dealerMenu button:hover, .dealerMenu button.on { background: var(--card2); }
-  .dealerMenu button.on::after { content: " ✓"; color: var(--pink); }
-
   /* Palms Clock */
   .tempoBar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: center; margin: 4px 0 8px; }
   .streets { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 5px; }
@@ -173,24 +161,11 @@
   .tbtn:disabled { opacity: .3; cursor: default; box-shadow: none; }
   .tempoOff { text-align: center; color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
   /* shot clock (8.12): bottom-left, like the app's bell — faint when off, lit when on at this table */
-  .shotBtn, .handBtn, .decBtn { width: 86px; height: 86px; border-radius: 50%; padding: 0;
+  .shotBtn { width: 86px; height: 86px; border-radius: 50%; padding: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer;
     background: rgba(255,255,255,.04); border: 1.5px solid rgba(255,255,255,.14); color: var(--text); font-family: inherit;
     transition: transform .08s, background .15s, box-shadow .15s; -webkit-tap-highlight-color: transparent; user-select: none; }
   .shotBtn { position: fixed; left: 18px; bottom: 18px; z-index: 30; }
-  /* NEW HAND (8.12): beside the shot clock; the dealer taps it at every new hand */
-  /* neon green one hand, neon red the next: the dealer sees at a glance whether he pressed it */
-  .handBtn { position: fixed; left: 118px; bottom: 18px; z-index: 30; border-width: 2.5px; background: rgba(57,255,20,.12); border-color: #39ff14; color: #39ff14;
-    box-shadow: 0 0 18px rgba(57,255,20,.7), inset 0 0 12px rgba(57,255,20,.25); }
-  .handBtn.red { background: rgba(255,7,58,.14); border-color: #ff073a; color: #ff073a; box-shadow: 0 0 18px rgba(255,7,58,.75), inset 0 0 12px rgba(255,7,58,.28); }
-  .handBtn .lb { font-size: 15px; font-weight: 900; letter-spacing: .04em; line-height: 1.05; text-align: center; text-shadow: 0 0 8px currentColor; }
-  .handBtn:active { transform: scale(.88); }
-  /* 20 / 30 (8.12): the clock picks the time itself; these correct it (a forgotten NEW HAND) */
-  .decBtn { position: absolute; top: 58%; z-index: 4; transform: translate(-50%, -50%); background: rgba(0,0,0,.28); border-color: rgba(255,255,255,.3);
-    font-family: "Digital-7 Mono", Inter, monospace; font-size: 44px; font-weight: 900; line-height: 1; color: rgba(255,255,255,.6); }
-  .decBtn.on { background: rgba(255,212,0,.22); border-color: #FFD400; box-shadow: 0 0 16px rgba(255,212,0,.75); color: #FFD400; }
-  .decBtn:active { transform: translate(-50%, -50%) scale(.88); }
-  #clockNum { cursor: pointer; }
   .shotBtn .ic { font-size: 30px; line-height: 1; opacity: .32; }
   .shotBtn .lb { font-size: 10px; font-weight: 900; letter-spacing: .06em; opacity: .45; }
   .shotBtn.on { background: rgba(255,212,0,.22); border-color: #FFD400; box-shadow: 0 0 16px rgba(255,212,0,.75); }
@@ -201,46 +176,63 @@
   .seat .bank { display: inline-block; margin-top: 5px; padding: 3px 10px 1px; border: 2px solid #9be7ff; border-radius: 10px;
     font-family: "Digital-7 Mono", monospace; font-size: clamp(24px, 3vw, 36px); line-height: 1; color: #9be7ff;
     text-shadow: 0 0 10px rgba(155,231,255,.7); box-shadow: 0 0 10px rgba(155,231,255,.35), inset 0 0 8px rgba(155,231,255,.15); background: rgba(155,231,255,.06); }
-  .seat.onclock { border-color: #39ff14; box-shadow: 0 0 0 3px rgba(57,255,20,.35), 0 8px 18px rgba(0,0,0,.45); }
-  /* the stack pencil: a big round button beside the name box, on the side towards the felt */
-  .seat .editBtn { position: absolute; top: 50%; right: -26px; transform: translateY(-50%); width: 46px; height: 46px; border-radius: 50%;
-    background: var(--gold); color: var(--ink); border: 3px solid #14141a; font-size: 20px; font-weight: 900; cursor: pointer; padding: 0;
-    display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 14px rgba(0,0,0,.5); transition: transform .08s; z-index: 2; }
-  .seat.inL .editBtn { right: auto; left: -26px; }
-  .seat .editBtn:active { transform: translateY(-50%) scale(.9); }
-  /* base time over (8.12): the clock waits for the dealer — TIME BANK starts the bank */
-  /* the same countdown on the player's own seat (8.12), so the dealer sees whose time runs */
-  .seat .bank.live { color: #39ff14; border-color: currentColor; text-shadow: 0 0 10px currentColor; box-shadow: 0 0 12px currentColor; background: rgba(0,0,0,.35); font-size: clamp(30px, 3.8vw, 46px); }
-  .seat .bank.live[data-ph="warn"] { color: #ff6600; }
-  .seat .bank.live[data-ph="bank"], .seat .bank.live[data-ph="out"] { color: #ff073a; }
-  .seat .bank.live[data-ph="ask"] { color: #ff073a; animation: flash .8s steps(1) infinite; }
-  .seat .bank.live[data-ph="paused"] { color: #9be7ff; }
-  .seat .bank.live[data-ph="grace"] { color: rgba(255,255,255,.45); text-shadow: none; box-shadow: none; }
-  .clockNum.long { font-size: clamp(110px, 19vw, 250px); }
-  .clockNum.ask { color: #ff073a; animation: flash .8s steps(1) infinite; }
-  .bankBtn { position: absolute; left: 50%; bottom: 15%; transform: translateX(-50%); z-index: 3; display: none; cursor: pointer;
-    font-family: inherit; font-size: clamp(18px, 2.6vw, 28px); font-weight: 900; letter-spacing: .05em; white-space: nowrap;
-    padding: 14px 30px; border-radius: 999px; border: 2.5px solid #ff073a; color: #fff; background: rgba(255,7,58,.55);
-    box-shadow: 0 0 22px rgba(255,7,58,.85); -webkit-tap-highlight-color: transparent; }
-  .bankBtn:active { transform: translateX(-50%) scale(.92); }
-  /* the countdown sits a little above the middle, clear of the decision line under it (8.12) */
-  .clockFace { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 8%; }
-  .clockWho { position: absolute; bottom: 9%; left: 0; right: 0; font-size: clamp(15px, 2.4vw, 26px); font-weight: 900; opacity: .95; text-shadow: 0 1px 3px rgba(0,0,0,.4); }
-  /* the clock fills the felt (Leo, 4.12) */
-  .clockNum { font-family: "Digital-7 Mono", monospace; font-size: clamp(140px, 29vw, 380px); line-height: .9; color: #39ff14; text-shadow: 0 0 30px currentColor; }
-  .clockNum.paused { color: #9be7ff; }
-  /* with the shot clock on, the blinds and the level time sit at the sides (Leo, 16.12) */
-  .sideInfo { position: absolute; top: 40%; z-index: 3; transform: translate(-50%, -50%); text-align: center; color: #fff; pointer-events: none;
-    text-shadow: 0 2px 4px rgba(0,0,0,.5); }
-  .sideInfo .k { font-size: clamp(11px, 1.4vw, 15px); font-weight: 800; letter-spacing: 2px; opacity: .8; }
-  .sideInfo .v { font-size: clamp(18px, 2.5vw, 30px); font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .sideInfo .s { font-size: clamp(11px, 1.3vw, 14px); font-weight: 700; opacity: .8; white-space: nowrap; }
-  .clockNum.warn { color: #ff6600; }
-  .clockNum.bank { color: #ff073a; }
-  .clockNum.grace { color: rgba(255,255,255,.35); text-shadow: none; }
-  .clockNum.out { color: #ff073a; animation: flash .5s steps(1) infinite; }
   @keyframes flash { 50% { opacity: .2; } }
-  .clockSub { position: absolute; bottom: 20%; left: 0; right: 0; font-size: clamp(13px, 1.9vw, 20px); font-weight: 900; letter-spacing: 3px; opacity: .9; }
+
+  /* The shot clock (Leo, 28.12): the table blurred behind, 20 / 30; a tap = one huge countdown
+     over the whole screen, upside down for the dealer so the players read it, and a small one
+     in the corner for the dealer; at zero TIME BANK NEEDED, then a tap on the player */
+  body[data-clk="pick"] .tableView, body[data-clk="pick"] .tempoBar { filter: blur(9px) brightness(.5); pointer-events: none; }
+  body[data-clk="pick"] .shotBtn, body[data-clk="who"] .shotBtn, body[data-clk="who"] .tempoBar, body[data-clk="who"] .ciBtn { display: none; }
+  body[data-clk="who"] .topbar { visibility: hidden; }
+  body[data-clk="base"], body[data-clk="bank"] { overflow: hidden; }
+  body[data-clk="base"] .toast, body[data-clk="bank"] .toast { bottom: 122px; }
+  body[data-clk="who"] .seat.tap { border-color: #ff073a; box-shadow: 0 0 18px rgba(255,7,58,.6); }
+  #clk { display: none; user-select: none; -webkit-user-select: none; }
+  #clk button { font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  #clk button:active { transform: scale(.95); }
+  body[data-clk="pick"] #clk { display: flex; position: fixed; inset: 74px 0 0; z-index: 20; flex-direction: column; align-items: center; justify-content: center; gap: 5vh; pointer-events: none; }
+  body[data-clk="pick"] #clk button { pointer-events: auto; }
+  .pick2 { display: flex; gap: clamp(28px, 7vw, 110px); }
+  .pick2 button { width: min(34vw, 46vh); height: min(34vw, 46vh); border-radius: 50%; border: 4px solid #e9c776; color: #f6e3ae; background: radial-gradient(circle at 50% 35%, rgba(58,44,16,.94), rgba(12,10,6,.94) 72%);
+    box-shadow: 0 0 44px rgba(233,199,118,.4), inset 0 0 34px rgba(233,199,118,.16); display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .pick2 b { font: 400 min(19vw, 26vh)/.95 "Digital-7 Mono", Inter, monospace; }
+  .pick2 span { font: 400 min(2.3vw, 3vh) Jost, system-ui, sans-serif; letter-spacing: .3em; margin-right: -.3em; }
+  .seeTable { border: 1px solid rgba(255,255,255,.22); background: rgba(20,20,26,.9); color: var(--text); border-radius: 999px; padding: 15px 28px; font-size: 16px; font-weight: 700; }
+  body[data-clk="who"] #clk { display: flex; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; align-items: center; gap: 16px; background: #1a0509; border: 2px solid #ff073a; border-radius: 999px;
+    padding: 10px 12px 10px 24px; font-size: 17px; font-weight: 800; white-space: nowrap; box-shadow: 0 0 26px rgba(255,7,58,.5); }
+  #clk .cancel { border: 0; border-radius: 999px; padding: 13px 22px; background: rgba(255,255,255,.14); color: #fff; font-size: 16px; font-weight: 800; }
+  body[data-clk="base"] #clk, body[data-clk="bank"] #clk { display: flex; flex-direction: column; position: fixed; inset: 0; z-index: 40; background: #020203; color: #39ff14; }
+  #clk[data-ph="warn"] { color: #ff6600 !important; }
+  #clk[data-ph="ask"], #clk[data-ph="bank"], #clk[data-ph="out"] { color: #ff2b52 !important; }
+  #clk[data-ph="paused"] { color: #9be7ff !important; }
+  #clk .far { flex: 1; min-height: 0; width: 100%; border: 0; background: none; color: inherit; padding: 0; transform: rotate(180deg); display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
+  #clk .far:active { transform: rotate(180deg); }
+  #clk .farN { display: block; font-family: "Digital-7 Mono", Inter, monospace; font-weight: 400; white-space: nowrap; text-shadow: 0 0 40px currentColor; }
+  #clk .farT { font-size: clamp(18px, 4.4vh, 44px); font-weight: 800; letter-spacing: .08em; color: #fff; line-height: 1.2; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #clk .farT:empty { display: none; }
+  #clk[data-ph="ask"] .farN, #clk[data-ph="out"] .farN { animation: flash .8s steps(1) infinite; }
+  #clk .strip { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 14px; padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); }
+  #clk .near { justify-self: start; min-width: 124px; text-align: center; border: 2px solid currentColor; border-radius: 16px; padding: 7px 14px 5px; background: #0b0b0e; }
+  #clk .near b { display: block; font: 400 62px/.95 "Digital-7 Mono", Inter, monospace; }
+  #clk .near span { display: block; font-size: 12px; font-weight: 800; color: #fff; letter-spacing: .04em; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #clk .mid { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  #clk .again { width: 84px; height: 84px; border-radius: 50%; border: 2.5px solid #e9c776; background: #14110a; color: #f6e3ae; font: 400 42px/1 "Digital-7 Mono", Inter, monospace; }
+  #clk .stop { justify-self: end; height: 84px; min-width: 124px; border-radius: 20px; border: 1.5px solid rgba(255,255,255,.3); background: #1e1e22; color: #fff; font-size: 21px; font-weight: 900; letter-spacing: .06em; }
+  #clk .need { display: none; height: 84px; padding: 0 30px; border-radius: 999px; border: 2.5px solid #ff073a; background: #a3001f; color: #fff; font-size: clamp(17px, 2.5vw, 28px); font-weight: 900; letter-spacing: .04em; box-shadow: 0 0 34px rgba(255,7,58,.9); }
+  #clk[data-ph="ask"] .need { display: block; }
+  @media (max-width: 900px) { #clk[data-ph="ask"] .need { flex: 0 0 100%; } }
+  @media (max-width: 700px) {
+    #clk .strip { grid-template-columns: 1fr 1fr; gap: 10px; padding-left: 12px; padding-right: 12px; }
+    #clk .mid { grid-column: 1 / -1; grid-row: 1; }
+    #clk .again, #clk .need, #clk .stop { height: 70px; } #clk .again { width: 70px; font-size: 34px; }
+    body[data-clk="who"] #clk { font-size: 14px; padding-left: 16px; gap: 8px; } body[data-clk="who"] #clk .cancel { padding: 11px 14px; }
+    .pick2 button { width: 40vw; height: 40vw; } .pick2 b { font-size: 21vw; } .pick2 span { font-size: 3.2vw; }
+  }
+  /* Change table (28.12) */
+  .ptable.busy { opacity: .45; cursor: default; } .ptable.busy:hover { transform: none; border-color: #2c2c33; }
+  .ptable.here { border-color: #e9c776; }
+  .ptable .puse { font-size: 11px; font-weight: 800; color: #ff9aa8; }
+  .waitN { font: 400 84px/1 "Digital-7 Mono", Inter, monospace; color: #e9c776; text-align: center; }
 
   @media (max-width: 1000px) { .room { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
@@ -299,7 +291,7 @@ async function api(method, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const p = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(p.error || `Request failed (${res.status})`), { taken: !!p.taken });
+  if (!res.ok) throw Object.assign(new Error(p.error || `Request failed (${res.status})`), { taken: !!p.taken, freeIn: Number(p.free_in) || 0 });
   return p;
 }
 function toast(msg) {
@@ -348,63 +340,110 @@ function setToken(t) {
 const TABLE_SESSION = { user: { email: "table tablet", id: "table-tablet" } };
 // out of a table tablet: back to the sign-in
 function leaveTable(err) {
-  setToken(null); setTable(null);
+  setToken(null); setTable(null); state.wait = null; state.picking = false; state.peek = false; base = null;
   state.session = null; state.allowed = false; state.open = null; state.tempo = null; state.err = err || "";
   render();
 }
 // this tablet, for "one tablet per table" (the dealer function keeps who holds which table)
 let DEVICE = "";
 try { DEVICE = localStorage.getItem("palms-dealer-device") || ""; if (!DEVICE) { DEVICE = (crypto.randomUUID?.() || String(Math.random()).slice(2)); localStorage.setItem("palms-dealer-device", DEVICE); } } catch { DEVICE = String(Math.random()).slice(2); }
-const claimTable = (t) => api("POST", { action: "table-claim", venue: VENUE, table: t, device: DEVICE, name: state.dealer || state.name || "" });
+const claimTable = (t) => api("POST", { action: "table-claim", venue: VENUE, table: t, device: DEVICE, name: myName() });
+// a person's name for "… is working on another tablet (name)"; a table tablet has none
+const myName = () => (state.tableToken ? "" : state.name || "");
 async function releaseTable() {
   const t = state.lockTable;
   if (t) { try { await api("POST", { action: "table-release", venue: VENUE, table: t, device: DEVICE }); } catch {} }
 }
 async function signOut() {
-  if (!confirm(`Sign out of Table ${state.lockTable}?`)) return;
+  if (state.lockTable && !confirm(`Sign out of Table ${state.lockTable}?`)) return;
+  state.picking = false;
   await releaseTable();
   if (state.tableToken) return leaveTable();
   setTable(null); state.open = null; state.tempo = null;
   sb.auth.signOut();
 }
-// the table stays this tablet's while it calls in; if another tablet took it meanwhile, this one lets go
-setInterval(async () => {
-  if (!state.allowed || !state.lockTable || state.mustChange) return;
-  try { await claimTable(state.lockTable); }
-  catch (e) {
-    if (!e.taken) return;
-    if (state.tableToken) return leaveTable(e.message);
-    state.err = e.message; setTable(null); state.open = null; state.tempo = null; render();
-  }
-}, 30000);
-// Who is dealing (Leo, 4.12): the tablet stays signed in at its table; at a
-// change of dealer, one tap on the dealer button and a name from the list —
-// no sign-in. Sample names for now; the real list comes later.
-const DEALERS = ["Ivan Petrov", "Maria Georgieva", "Nikolay Dimitrov", "Elena Ivanova", "Georgi Stoyanov"];
-try { state.dealer = localStorage.getItem("palms-dealer-name") || null; } catch {}
-function dealerPickHtml() {
-  return `<div class="dealerPick">
-    <button class="dealerBtn" id="dealerBtn"><small>Dealer</small>${esc(state.dealer || "choose ▾")}${state.dealer ? " ▾" : ""}</button>
-    ${state.dealerMenu ? `<div class="dealerMenu">${DEALERS.map((n) => `<button data-dealer="${esc(n)}" class="${state.dealer === n ? "on" : ""}">${esc(n)}</button>`).join("")}</div>` : ""}
-  </div>`;
-}
-function bindDealerPick() {
-  const b = document.getElementById("dealerBtn");
-  if (!b) return;
-  b.onclick = (e) => { e.stopPropagation(); state.dealerMenu = !state.dealerMenu; render(); };
-  document.querySelectorAll("[data-dealer]").forEach((x) => (x.onclick = (e) => {
-    e.stopPropagation();
-    state.dealer = x.dataset.dealer;
-    state.dealerMenu = false;
-    try { localStorage.setItem("palms-dealer-name", state.dealer); } catch {}
-    toast(`${state.dealer} is dealing`);
+// Every 10 s one small call (28.12): it keeps the table this tablet's and brings the check-ins. A tablet that goes
+// silent (flat battery) frees its table after 45 s; if another one took the table meanwhile, this one lets go.
+async function beat() {
+  if (!state.allowed || !state.lockTable || state.mustChange || state.wait) return;
+  const t = state.lockTable;
+  try {
+    const r = await api("POST", { action: "checkins", venue: VENUE, table: t, device: DEVICE, name: myName() });
+    if (t === state.lockTable) state.checkins = new Set((r.checkins || []).map((c) => `${c.event_id}|${c.table_no}|${c.seat_no}`));
+  } catch (e) {
+    if (!e.taken || t !== state.lockTable) return;
+    base = null; state.who = false; state.picking = false; state.edit = null;
+    state.wait = { table: t, busy: true };
     render();
-  }));
+  }
 }
-// a tap anywhere else closes the menu
-document.addEventListener("click", () => { if (state.dealerMenu) { state.dealerMenu = false; render(); } });
+setInterval(beat, 10000);
 
-// (a tablet kept on one table was taken out again, 4.12: the dealer opens the table)
+// The table is on another tablet: if that one is off, the table opens here by itself when it is free (28.12)
+function waitFor(table, freeIn) {
+  state.wait = { table, until: Date.now() + (freeIn + 1) * 1000 };
+}
+async function tryWait() {
+  const w = state.wait;
+  if (!w || w.asking) return;
+  w.asking = true;
+  try { await claimTable(w.table); }
+  catch (e) { if (state.wait === w) state.wait = { table: w.table, busy: true, err: e.taken ? "" : e.message }; return render(); }
+  if (state.wait !== w) return;
+  state.wait = null;
+  start(state.session);
+}
+function renderWait() {
+  const w = state.wait, left = w.until ? Math.max(0, Math.ceil((w.until - Date.now()) / 1000)) : 0;
+  $app.innerHTML = `
+    <div class="login">
+      <img src="../floor/logo.png" alt="" />
+      <h2>Table <span>${w.table}</span></h2>
+      ${w.busy
+        ? `<p>Table ${w.table} is working on another tablet. Leave the table there first, or choose another one.</p><button class="btn main" id="again">Try again</button>`
+        : `<p>Table ${w.table} was on another tablet a moment ago. If that tablet is off, the table opens here by itself.</p><div class="waitN">${left}</div>`}
+      <button class="btn" id="other">Choose another table</button>
+      <div class="err">${esc(w.err || "")}</div>
+    </div>`;
+  if (w.busy) document.getElementById("again").onclick = async (e) => {
+    e.target.disabled = true;
+    try { await claimTable(w.table); state.wait = null; start(state.session); }
+    catch (x) { if (x.taken) waitFor(w.table, x.freeIn); else w.err = x.message; render(); }
+  };
+  document.getElementById("other").onclick = () => { state.wait = null; setTable(null); openTables(); };
+}
+setInterval(() => {
+  if (!state.wait?.until) return;
+  if (Date.now() >= state.wait.until) tryWait(); else if (!touching) render();
+}, 1000);
+
+// Change table (28.12): the tables, those on other tablets cannot be opened
+async function loadHeld() {
+  const r = await api("POST", { action: "table-list", venue: VENUE, device: DEVICE });
+  state.held = new Set((r.held || []).filter((h) => !h.mine).map((h) => Number(h.table)));
+}
+function openTables() {
+  state.picking = true; state.held = null; render();
+  loadHeld().catch((e) => toast(e.message)).finally(() => state.picking && render());
+}
+setInterval(() => { if (state.allowed && state.picking && !document.hidden) loadHeld().then(() => state.picking && !touching && render()).catch(() => {}); }, 5000);
+async function moveTo(no) {
+  if (state.moving) return;
+  if (no === state.lockTable) { state.picking = false; return render(); }
+  state.moving = no; render();
+  try {
+    const r = await api("POST", { action: "table-move", venue: VENUE, to: no, device: DEVICE, name: myName() });
+    if (state.tableToken) { if (!r.token) throw new Error("Could not change the table."); setToken(r.token); state.name = `Table ${no}`; }
+    setTable(no);
+    state.picking = false; state.tempo = null; state.tempoAt = 0; state.peek = false; state.checkins = null; base = null;
+    toast(`This tablet is at Table ${no} now`);
+    beat();
+    try { await loadTempo(); } catch {}
+  } catch (e) {
+    toast(e.message);
+    loadHeld().then(render).catch(() => {});
+  } finally { state.moving = null; render(); }
+}
 
 // ── Palms Clock (Triton Tempo): the table's clock, kept on the server ──
 async function loadTempo() {
@@ -440,50 +479,123 @@ function beep(freq = 880, ms = 150, vol = 0.25) {
     o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + ms / 1000);
   } catch {}
 }
-let lastPhase = null;
-function paintClock() {
-  const el = document.getElementById("clockNum");
-  if (!el) return;
-  const ph = tempoPhase();
-  if (!ph) return;
-  const isPaused = state.tempo?.clock?.state === "paused";
-  el.className = "clockNum " + (isPaused ? "paused" : ph.phase === "grace" ? "grace" : ph.phase === "ask" ? "ask" : ph.phase === "bank" ? "bank" : ph.phase === "out" ? "out" : ph.ms <= 5000 ? "warn" : "");
-  const bb = document.getElementById("bankBtn");
-  if (bb) bb.style.display = ph.phase === "ask" && !isPaused ? "block" : "none";
-  // the bank in seconds ("249"), not 4:09 — it stays big and fits between 20 and 30
-  const txt = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : String(Math.ceil(ph.ms / 1000));
-  el.textContent = txt;
-  if (txt.length >= 3) el.classList.add("long");
-  const sc = document.getElementById("seatClock");
-  if (sc) {
-    sc.dataset.ph = el.className.replace(/clockNum|long/g, "").trim() || "base";
-    sc.textContent = ph.phase === "out" ? "TIME" : ph.phase === "grace" ? "·" : String(Math.ceil(ph.ms / 1000));
+// The 20 / 30 s run on this tablet alone (28.12); the server's clock runs only a player's time bank.
+let base = null; // { secs, start, paused } — a countdown on this tablet
+const baseLeft = () => base.secs * 1000 - ((base.paused || Date.now()) - base.start);
+// a player's time bank running at this table (one nobody stopped for two minutes after its end is left alone)
+function bankNow() {
+  const c = state.tempo?.clock;
+  if (!c?.bank_at || !["running", "paused"].includes(c.state) || state.tempo.table !== state.lockTable) return null;
+  const now = Date.now() + (state.tempo.offset || 0);
+  if (c.state === "running" && now - Date.parse(c.bank_at) > Number(c.bank_ms_at_start) + 120000) return null;
+  return c;
+}
+/** what covers the table: "pick" 20 / 30, "base" the countdown, "who" a tap on the player, "bank" his time bank, "off" nothing */
+function clkMode() {
+  if (!state.session || !state.allowed || state.mustChange || !state.lockTable || state.wait || state.picking) return "off";
+  if (bankNow()) return "bank";
+  if (base) return state.who ? "who" : "base";
+  const at = atTable(state.lockTable);
+  return state.tempo?.enabled && state.tempo.table === state.lockTable && at?.kind === "tour" && !state.peek && !state.edit ? "pick" : "off";
+}
+const clockCall = (body) => ({ eventId: state.tempo.eventId, table: state.lockTable, ...body });
+function stopBank() { if (bankNow()) tempoAction(clockCall({ action: "tempo-stop", charge: true })); }
+function startBase(secs) {
+  beep(1, 1, 0); // the tap lets the tablet make sounds later
+  stopBank();
+  base = { secs, start: Date.now(), paused: 0 }; state.who = false;
+  try { if (!document.fullscreenElement) document.documentElement.requestFullscreen?.({ navigationUI: "hide" })?.catch(() => {}); } catch {}
+  drawClk();
+}
+function stopClk() { stopBank(); base = null; state.who = false; render(); }
+function pauseClk() {
+  const c = bankNow();
+  if (c) return tempoAction(clockCall({ action: c.state === "paused" ? "tempo-resume" : "tempo-pause" }));
+  if (!base || baseLeft() <= 0) return;
+  if (base.paused) { base.start += Date.now() - base.paused; base.paused = 0; } else base.paused = Date.now();
+  drawClk();
+}
+// the player who needs the time bank: from the tap his own time runs, on the big clock
+async function startBank(seat) {
+  const left = state.tempo?.banks?.[seat];
+  if (left === 0) return toast(`Seat ${seat} has no time bank left`);
+  const t = document.getElementById("toast"); if (t) t.style.display = "none";
+  const was = base;
+  base = null; state.who = false;
+  const ok = await tempoAction(clockCall({ action: "tempo-start", bank: true, seat, street: was?.secs === 30 ? "following" : "first" }), "", left != null);
+  if (!ok && !base && was) { base = was; state.who = true; render(); }
+}
+document.fonts?.load?.('400 40px "Digital-7 Mono"').catch(() => {});
+const clkEl = document.createElement("div");
+clkEl.id = "clk"; document.body.appendChild(clkEl);
+let clkKey = "", lastPhase = null;
+const again = `<button class="again" data-secs="20" aria-label="20 seconds">20</button><button class="again" data-secs="30" aria-label="30 seconds">30</button>`;
+function drawClk() {
+  const mode = clkMode(), c = mode === "bank" ? bankNow() : null;
+  const key = `${mode}|${c?.seat_no ?? ""}`;
+  if (key !== clkKey) {
+    clkKey = key; document.body.dataset.clk = mode;
+    clkEl.removeAttribute("data-ph");
+    clkEl.innerHTML = mode === "pick"
+      ? `<div class="pick2">${[20, 30].map((n) => `<button data-secs="${n}"><b>${n}</b><span>SECONDS</span></button>`).join("")}</div><button class="seeTable">Show the table</button>`
+      : mode === "who" ? `<span>Tap the player who needs the time bank</span><button class="cancel">Cancel</button>`
+      : mode === "off" ? ""
+      : `<button class="far" aria-label="Pause"><span class="farT"></span><span class="farN"></span></button>
+         <div class="strip"><div class="near"><b></b><span></span></div><div class="mid">${mode === "base" ? `<button class="need">⏳ TIME BANK NEEDED</button>` : ""}${again}</div><button class="stop">STOP</button></div>`;
+    clkEl.querySelectorAll("[data-secs]").forEach((b) => (b.onclick = () => startBase(Number(b.dataset.secs))));
+    const on = (q, f) => { const b = clkEl.querySelector(q); if (b) b.onclick = f; };
+    on(".seeTable", () => { state.peek = true; render(); });
+    on(".cancel", () => { state.who = false; render(); });
+    on(".far", pauseClk);
+    on(".stop", stopClk);
+    on(".need", () => {
+      if (!state.tempo?.enabled) return toast("The shot clock is off at this table");
+      state.who = true; render();
+    });
   }
-  const sub = document.getElementById("clockSub");
-  const kind = state.tempo.clock.street === "following" ? "SUB DECISION" : state.tempo.clock.street === "first" ? "FIRST DECISION" : (state.tempo.clock.street || "").toUpperCase();
-  if (sub) sub.textContent = isPaused ? "PAUSED" : ph.phase === "ask" ? "" : ph.phase === "bank" ? "TIME BANK" : ph.phase === "out" ? "HAND DEAD / CHECK" : ph.phase === "grace" ? "" : kind;
-  if (ph.phase !== lastPhase) {
-    if (ph.phase === "ask") beep(660, 250);
-    if (ph.phase === "bank") beep(760, 120);
-    if (ph.phase === "out") beep(440, 900, 0.3);
-    lastPhase = ph.phase;
+  if (mode !== "base" && mode !== "bank") { lastPhase = mode === "who" ? "ask" : null; return; }
+  let ph, ms, near;
+  if (c) {
+    const p = tempoPhase();
+    const who = (atTable(state.lockTable)?.players || []).find((x) => Number(x.s) === Number(c.seat_no));
+    ph = p.phase; ms = p.ms; near = `SEAT ${c.seat_no}${who?.n ? " · " + who.n : ""}`;
+  } else { ms = Math.max(0, baseLeft()); ph = ms > 0 ? "base" : "ask"; near = "SECONDS"; }
+  const paused = c ? c.state === "paused" : !!base.paused;
+  const txt = ph === "out" ? "TIME" : String(Math.ceil(ms / 1000));
+  clkEl.dataset.ph = paused ? "paused" : ph === "base" && ms <= 5000 ? "warn" : ph;
+  const put = (q, v) => { const e = clkEl.querySelector(q); if (e.textContent !== v) e.textContent = v; };
+  put(".farN", txt); put(".near b", txt); put(".near span", paused ? "PAUSED" : c ? near : ph === "ask" ? "TIME" : near);
+  put(".farT", paused ? "PAUSED" : c ? `TIME BANK · ${near}` : "");
+  fitFar(txt);
+  if (ph !== lastPhase) {
+    if (ph === "ask") beep(660, 250);
+    if (ph === "bank") beep(760, 120);
+    if (ph === "out") beep(440, 900, 0.3);
+    lastPhase = ph;
   }
 }
-// the players who already had a decision this hand (8.12): a tap gives them 30 s, everyone else 20 s
-function handOf(eventId, table) {
-  const key = `${eventId}|${table}`;
-  if (!state.hand || state.hand.key !== key) {
-    let h = null;
-    try { h = JSON.parse(localStorage.getItem("palms-dealer-hand") || "null"); } catch {}
-    state.hand = h && h.key === key && Array.isArray(h.seats) ? h : { key, seats: [], n: 0 };
-    state.hand.n = Number(state.hand.n) || 0;
-  }
-  return state.hand;
+// the big number as large as the screen takes: measured in its own font (it may load late)
+const pen = document.createElement("canvas").getContext("2d");
+function fitFar(txt) {
+  const far = clkEl.querySelector(".far"), n = clkEl.querySelector(".farN"), t = clkEl.querySelector(".farT");
+  pen.font = `400 200px "Digital-7 Mono", Inter, monospace`;
+  // every number of the same length the same size: "11" must not jump beside "20"
+  const m = pen.measureText(txt.replace(/\d/g, "8")), w = m.width / 200, h = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) / 200 || 0.75;
+  const size = Math.floor(Math.min((far.clientWidth * 0.94) / w, ((far.clientHeight - t.offsetHeight) * 0.92) / h));
+  const k = `${size}|${h.toFixed(3)}`;
+  if (n.dataset.k === k || size <= 0) return;
+  n.dataset.k = k;
+  n.style.fontSize = `${size}px`; n.style.lineHeight = String(Math.max(h * 1.06, 0.5));
 }
-function saveHand(h) {
-  state.hand = h;
-  try { localStorage.setItem("palms-dealer-hand", JSON.stringify(h)); } catch {}
+// the screen of a tablet at a table stays on
+let awake = null;
+async function keepAwake() {
+  if (!state.allowed || !state.lockTable || document.hidden || (awake && !awake.released)) return;
+  try { awake = await navigator.wakeLock?.request("screen"); } catch {}
 }
+setInterval(keepAwake, 15000);
+document.addEventListener("visibilitychange", keepAwake);
+
 // The tap shows at once (8.12): the clock is changed on the tablet first, the
 // server's answer then puts the exact figures in. Before, the panel waited for
 // two round trips (the action, then a re-read) — the "slight delay" Leo felt.
@@ -494,31 +606,35 @@ function predictClock(body) {
   const c = tp.clock || {};
   const a = body.action;
   if (a === "tempo-start") {
-    tp.clock = { ...c, state: "running", seat_no: body.seat, street: body.street, started_at: now, paused_at: null, bank_at: null,
-      grace_ms: 3000, base_ms: body.street === "following" ? 30000 : 20000, bank_ms_at_start: Number(tp.banks?.[body.seat] ?? c.bank_ms_at_start ?? 0) };
+    tp.clock = { ...c, state: "running", seat_no: body.seat, street: body.street, started_at: now, paused_at: null, bank_at: now,
+      grace_ms: 0, base_ms: 0, bank_ms_at_start: Number(tp.banks?.[body.seat] ?? 0) };
   } else if (a === "tempo-stop") tp.clock = { ...c, state: "idle", seat_no: null, started_at: null, paused_at: null, bank_at: null };
+ else if (a === "tempo-table") Object.assign(tp, { tableOn: body.on, enabled: body.on || tp.tournamentOn });
   else if (a === "tempo-pause" && c.state === "running") tp.clock = { ...c, state: "paused", paused_at: now };
   else if (a === "tempo-resume" && c.state === "paused" && c.paused_at) {
     const gap = Date.parse(now) - Date.parse(c.paused_at);
     tp.clock = { ...c, state: "running", paused_at: null, started_at: new Date(Date.parse(c.started_at) + gap).toISOString(),
       bank_at: c.bank_at ? new Date(Date.parse(c.bank_at) + gap).toISOString() : null };
-  } else if (a === "tempo-bank" && !c.bank_at) tp.clock = { ...c, bank_at: now };
+  }
 }
-async function tempoAction(body, okMsg) {
+async function tempoAction(body, okMsg, guess = true) {
+  let ok = true;
   state.tempoSeq = (state.tempoSeq || 0) + 1;
   const seq = state.tempoSeq;
   const before = state.tempo ? { ...state.tempo } : null;
-  predictClock(body);
+  if (guess) predictClock(body);
   render();
   try {
     const r = await api("POST", body);
     if (r.clock && seq === state.tempoSeq) state.tempo = { ...state.tempo, clock: r.clock, offset: r.now - Date.now() };
     if (okMsg) toast(okMsg);
   } catch (e) {
+    ok = false;
     if (seq === state.tempoSeq && before) state.tempo = before; // it did not happen: back as it was
     toast(e.message);
   }
   if (seq === state.tempoSeq) { render(); loadTempo().then(() => seq === state.tempoSeq && render()).catch(() => {}); }
+  return ok;
 }
 
 async function load() {
@@ -541,14 +657,6 @@ async function load() {
     try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
     return { ...r, bar };
   });
-  // who has checked in at the tables (only the ones still in their seat) — every 10 s is enough
-  if (!state.checkinsAt || Date.now() - state.checkinsAt > 9000) {
-    state.checkinsAt = Date.now();
-    try {
-      const r = await api("POST", { action: "checkins" });
-      state.checkins = new Set((r.checkins || []).map((c) => `${c.event_id}|${c.table_no}|${c.seat_no}`));
-    } catch { state.checkins = state.checkins || new Set(); }
-  }
   state.loadedAt = new Date();
 }
 const isIn = (eventId, table, seat) => !!state.checkins && state.checkins.has(`${eventId}|${table}|${seat}`);
@@ -589,35 +697,29 @@ const sbbb = (l) => (l ? `${num(l.sb)}/${num(l.bb)}` : "—");
 const blindsText = (l) => (l ? [l.sb, l.bb, ...(l.ante ? [l.ante] : [])].map(num).join("/") : "");
 const mmss = (ms) => { const s = Math.ceil(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-function renderRoom() {
-  const nos = Array.from({ length: TABLE_COUNT }, (_, i) => i + 1);
-  for (const t of state.tours) for (const p of t.players || []) if (!p.b && p.t > TABLE_COUNT && !nos.includes(Number(p.t))) nos.push(Number(p.t));
-  for (const c of state.cash) if (c.is_running && c.table_no > TABLE_COUNT && !nos.includes(c.table_no)) nos.push(c.table_no);
-  nos.sort((a, b) => a - b);
+// the tables to choose from: Change table, or a tablet that has none yet
+function renderTables() {
   $app.innerHTML = `
     <div class="topbar">
-      <img src="../floor/logo.png" alt="" />
-      <h1>Palms <span>Dealer</span></h1>
-      ${dealerPickHtml()}
-      <div class="right"><b style="color:var(--text)">Welcome, ${esc(state.name)}</b> · <button class="linkBtn" id="out">Sign out</button><br>Tap a table to see its players</div>
+      ${state.lockTable ? `<button class="back" id="backTo">‹ Back to Table ${state.lockTable}</button>` : ""}
+      <h1>Which <span>table</span>?</h1>
+      <div class="right"><button class="back" id="signOut">Sign out</button></div>
     </div>
     <div class="room">
-      ${nos.map((no) => {
-        const at = atTable(no);
-        if (!at) return `<button class="ptable" data-no="${no}"><span class="pno">${no}</span><span class="pgame">closed</span></button>`;
-        if (at.kind === "tour") return `<button class="ptable on" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, ${at.t.bar[1]}, ${at.t.bar[0]})">
-          <span class="pno">${no}</span><span class="pgame">${esc(at.t.name)}</span><span class="pseats">${at.players.length} players · ✓ ${at.players.filter((p) => isIn(at.t.id, no, Number(p.s))).length}</span></button>`;
-        const c = at.c;
-        return `<button class="ptable on cash" data-no="${no}" style="background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${cashColor(c)} 70%, white), ${cashColor(c)})">
-          <span class="pno">${no}</span><span class="pgame">${esc(limitName(c))}</span><span class="pseats">${c.seats_taken ?? 0}/${c.seats_total ?? 8}</span></button>`;
+      ${Array.from({ length: TABLE_COUNT }, (_, i) => i + 1).map((no) => {
+        const at = atTable(no), here = no === state.lockTable, busy = !here && !!state.held?.has(no);
+        const look = !at ? "" : at.kind === "tour" ? `background:radial-gradient(ellipse at 50% 30%, ${at.t.bar[1]}, ${at.t.bar[0]})`
+          : `background:radial-gradient(ellipse at 50% 30%, color-mix(in srgb, ${cashColor(at.c)} 70%, white), ${cashColor(at.c)})`;
+        return `<button class="ptable ${at ? "on" : ""} ${at?.kind === "cash" ? "cash" : ""} ${busy ? "busy" : ""} ${here ? "here" : ""}" data-no="${no}" style="${look}" ${busy || state.moving || !state.held ? "disabled" : ""}>
+          <span class="pno">${no}</span><span class="pgame">${state.moving === no ? "Opening…" : at ? esc(at.kind === "tour" ? at.t.name : limitName(at.c)) : "closed"}</span>
+          ${busy ? `<span class="puse">on another tablet</span>` : here ? `<span class="puse" style="color:#e9c776">this tablet</span>` : ""}</button>`;
       }).join("")}
     </div>
-    <div class="legend">
-      ${state.tours.map((t) => `<span class="chip"><i style="background:${t.bar[1]}"></i>${esc(t.name)}</span>`).join("")}
-    </div>`;
-  document.querySelectorAll(".ptable").forEach((b) => (b.onclick = async () => { state.open = Number(b.dataset.no); state.tempo = null; render(); try { await loadTempo(); } catch {} render(); }));
-  document.getElementById("out").onclick = () => sb.auth.signOut();
-  bindDealerPick();
+    <div class="updated">A table on another tablet cannot be opened here. If that tablet is off, its table is free after 45 seconds.</div>`;
+  document.querySelectorAll(".ptable").forEach((b) => (b.onclick = () => moveTo(Number(b.dataset.no))));
+  const bk = document.getElementById("backTo");
+  if (bk) bk.onclick = () => { state.picking = false; render(); };
+  document.getElementById("signOut").onclick = signOut;
 }
 
 function renderTable(no) {
@@ -639,27 +741,14 @@ function renderTable(no) {
     // name, else 9 — never fewer than the highest seat taken (Leo, 16.12)
     const perTable = Number(t.seats_per_table) || Number((/(\d{1,2})\s*-?\s*max/i.exec(t.name) || [])[1]) || 9;
     const count = Math.max(perTable, ...at.players.map((p) => Number(p.s) || 0));
-    // Palms Clock on this table: the felt shows the player on the clock
     const tp = state.tempo && state.tempo.eventId === t.id && state.tempo.table === no ? state.tempo : null;
-    const onClock = tp?.enabled && (tp.clock?.state === "running" || tp.clock?.state === "paused") ? Number(tp.clock.seat_no) : null;
-    if (onClock != null) {
-      const p = bySeat.get(onClock);
-      felt = `<div class="felt clocking" style="background:radial-gradient(ellipse at 50% 35%, ${t.bar[1]}, ${t.bar[0]})">
-        <div class="tno">TABLE ${no}</div>
-        <div class="clockFace"><div class="clockNum" id="clockNum">·</div></div>
-        <div class="clockSub" id="clockSub"></div><button class="bankBtn" id="bankBtn">⏳ TIME BANK</button><div class="clockWho">SEAT ${onClock} · ${esc(p?.n || "")}</div></div>
-        <div class="sideInfo" style="left:27%"><div class="k">TABLE ${no} · ${lvl?.isBreak ? "BREAK" : `LEVEL ${lvlNo}`}</div><div class="v">${sbbb(lvl?.isBreak ? next : lvl)}</div><div class="s">${(lvl?.isBreak ? next : lvl)?.ante ? "ante " + num((lvl?.isBreak ? next : lvl).ante) : ""}</div></div>
-        <div class="sideInfo" style="left:73%"><div class="k">${t.status === "paused" ? "PAUSED" : "LEVEL ENDS"}</div><div class="v">${leftMs != null ? mmss(leftMs) : "—"}</div><div class="s">${next && !lvl?.isBreak ? "next " + sbbb(next) : ""}</div></div>`;
-    }
     seatsHtml = seatRing(count, (s) => {
       const p = bySeat.get(s);
       if (!p) return { empty: true, html: `<div class="sno">${s}</div><div class="sname">Empty</div>` };
-      const bank = tp?.enabled && onClock === s
-        ? `<div><span class="bank live" id="seatClock">·</span></div>`
-        : tp?.enabled && tp.banks?.[s] != null ? `<div><span class="bank">${msText(tp.banks[s])}</span></div>` : "";
+      const bank = tp?.enabled && tp.banks?.[s] != null ? `<div><span class="bank">${msText(tp.banks[s])}</span></div>` : "";
       // as on the app's Tables: flag, name, exact stack, BB — and knock-outs in a KO event
       const ci = isIn(t.id, no, s);
-      return { tap: true, onclock: onClock === s, checked: ci, html: `<button class="ciBtn ${ci ? "in" : ""}" data-ci="${s}">${ci ? "✓ IN" : "Check in"}</button>${tp?.enabled ? `<button class="editBtn" data-edit="${s}" title="Update the stack" aria-label="Update the stack">✎</button>` : ""}<div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
+      return { tap: true, checked: ci, html: `<button class="ciBtn ${ci ? "in" : ""}" data-ci="${s}">${ci ? "✓ IN" : "Check in"}</button><div class="sno">${s}</div><div class="sname">${flagOf(p.f) ? flagOf(p.f) + " " : ""}${esc(p.n)}</div>
         <div class="sstack">${p.x != null ? num(p.x) : "—"}</div>
         ${p.k ? `<div class="sbb">${p.k} KO</div>` : ""}
         ${bank}` };
@@ -673,14 +762,13 @@ function renderTable(no) {
   } else {
     felt = `<div class="felt" style="background:radial-gradient(ellipse at 50% 35%, #2fb3a6, #15706a)"><div class="tno">TABLE ${no}</div><div class="tname">Closed</div></div>`;
   }
-  // the Palms Clock bar: the street, acted / stop, and the floor's switch
+  // the shot clock's bar: off at this table, and the floor's switch
   const tp = at && at.kind === "tour" && state.tempo && state.tempo.table === no ? state.tempo : null;
-  const running = tp?.clock?.state === "running";
-  const paused = tp?.clock?.state === "paused";
   const tempoBar = !tp
     ? ""
     : tp.enabled
     ? `<div class="tempoBar">
+        ${tp.tournamentOn ? "" : `<button class="tbtn small" id="clkOff">Turn the shot clock off at this table</button>`}
         ${state.role === "floor" ? `<button class="tbtn ${tp.tournamentOn ? "on" : ""} small" id="tempoSwitch">${tp.tournamentOn ? `Palms Clock ON · all tables${tp.turbo ? " · turbo" : ""}` : "Turn on for all tables"}</button>` : ""}
       </div>`
     : state.role === "floor"
@@ -688,41 +776,22 @@ function renderTable(no) {
     : `<div class="tempoOff">Shot clock is off at this table — tap ⏱ bottom-left to turn it on</div>`;
   $app.innerHTML = `
     <div class="topbar">
-      <button class="back" id="signOut">Sign out</button>
-      ${dealerPickHtml()}
-      <div class="right">${esc(state.name)} · ${tp?.enabled ? "tap a player: his clock · tap the clock: pause — ✎ stack" : "tap a player to update the stack"}</div>
+      <button class="back" id="changeTable">Change table</button>
+      <div class="right"><b style="color:var(--text)">Table ${no}</b>${state.tableToken ? "" : ` · ${esc(state.name)}`}${at?.kind === "tour" ? "<br>Tap a player to update the stack" : ""}</div>
     </div>
     ${tempoBar}
-    <div class="tableView"><div class="rail"></div>${felt}<div class="dealerTag">DEALER</div>${seatsHtml}${tp?.enabled ? (() => {
-      const live = tp.clock && (tp.clock.state === "running" || tp.clock.state === "paused") ? tp.clock.street : null;
-      const lit = live || state.forceStreet || "";
-      return [["first", "20", 27], ["following", "30", 73]].map(([x, label, left]) => `<button class="decBtn ${lit === x ? "on" : ""}" data-street="${x}" style="left:${left}%" aria-label="${label} seconds">${label}</button>`).join("");
-    })() : ""}</div>
+    <div class="tableView"><div class="rail"></div>${felt}<div class="dealerTag">DEALER</div>${seatsHtml}</div>
     ${below}
     ${state.edit ? editHtml(at) : ""}
     ${tp ? `<button class="shotBtn ${tp.enabled ? "on" : ""}" id="shotBtn" aria-label="Shot clock"><span class="ic">⏱</span><span class="lb">SHOT CLOCK</span></button>` : ""}
-    ${tp?.enabled ? `<button class="handBtn ${handOf(at.t.id, no).n % 2 ? "red" : ""}" id="handBtn" aria-label="New hand"><span class="lb">NEW<br>HAND</span></button>` : ""}`;
-  document.getElementById("signOut").onclick = signOut;
-  bindDealerPick();
+`;
+  document.getElementById("changeTable").onclick = openTables;
   if (at && at.kind === "tour") {
     const openEdit = (seat) => { state.edit = { seat, value: "" }; render(); };
     document.querySelectorAll(".seat.tap").forEach((el) => (el.onclick = () => {
       const seat = Number(el.dataset.seat);
-      // Palms Clock on (Leo, 4.12): a tap starts that player's time at once; a tap on the
-      // player whose time runs stops it (and takes what he used). Otherwise: the stack.
-      const live = tp?.clock && (tp.clock.state === "running" || tp.clock.state === "paused") ? Number(tp.clock.seat_no) : null;
-      if (tp?.enabled && live === seat) tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: true });
-      else if (tp?.enabled) {
-        const hand = handOf(at.t.id, no);
-        // 20 / 30 picked by hand wins once; else 20 the first time this hand, 30 after
-        const street = state.forceStreet || (hand.seats.includes(seat) ? "following" : "first");
-        state.forceStreet = null;
-        if (!hand.seats.includes(seat)) { hand.seats.push(seat); saveHand(hand); }
-        tempoAction({ action: "tempo-start", eventId: at.t.id, table: no, seat, street });
-      }
-      else openEdit(seat);
+      if (clkMode() === "who") startBank(seat); else openEdit(seat);
     }));
-    document.querySelectorAll(".editBtn").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openEdit(Number(b.dataset.edit)); }));
     // check-in: the player sat down and showed the card (tap again to undo)
     document.querySelectorAll(".ciBtn").forEach((b) => (b.onclick = async (e) => {
       e.stopPropagation();
@@ -738,54 +807,18 @@ function renderTable(no) {
       } catch (err) { toast(err.message); }
       render();
     }));
-    // a tap on the countdown pauses it; another tap lets it run on (8.12)
-    const cn = document.getElementById("clockNum");
-    if (cn) cn.onclick = (e) => {
-      e.stopPropagation();
-      if (paused) tempoAction({ action: "tempo-resume", eventId: at.t.id, table: no });
-      else if (running) tempoAction({ action: "tempo-pause", eventId: at.t.id, table: no }, "Paused — tap the clock again to go on");
-    };
-    // NEW HAND: everyone's next decision is a first one (20 s) again; a clock
-    // still running stops without taking time
-    // 20 / 30: with a clock running, that player's time starts again with it
-    // (inside the base time nothing is charged); else it is the next tap's time
-    document.querySelectorAll(".decBtn").forEach((b) => (b.onclick = (e) => {
-      e.stopPropagation();
-      const street = b.dataset.street;
-      const liveSeat = tp.clock && (tp.clock.state === "running" || tp.clock.state === "paused") ? Number(tp.clock.seat_no) : null;
-      if (liveSeat != null) {
-        state.forceStreet = null;
-        tempoAction({ action: "tempo-start", eventId: at.t.id, table: no, seat: liveSeat, street }, `Seat ${liveSeat}: ${street === "first" ? 20 : 30} s`);
-      } else {
-        state.forceStreet = state.forceStreet === street ? null : street;
-        render();
-      }
-    }));
-    // TIME BANK: the player is still thinking after the base seconds — the bank runs from now
-    const bkb = document.getElementById("bankBtn");
-    if (bkb) bkb.onclick = (e) => { e.stopPropagation(); tempoAction({ action: "tempo-bank", eventId: at.t.id, table: no }, "Time bank"); };
-    const hb = document.getElementById("handBtn");
-    if (hb) hb.onclick = () => {
-      state.forceStreet = null;
-      saveHand({ key: `${at.t.id}|${no}`, seats: [], n: (handOf(at.t.id, no).n || 0) + 1 });
-      if (running || paused) tempoAction({ action: "tempo-stop", eventId: at.t.id, table: no, charge: false }, "New hand");
-      else { toast("New hand"); render(); }
-    };
-    // the shot clock at this table only (8.12): any dealer turns it on or off
+    // the shot clock at this table only (8.12): off → on; on, with the table shown → back to 20 / 30
+    const table = (on) => tempoAction({ action: "tempo-table", eventId: at.t.id, table: no, on }, on ? `Shot clock on — Table ${no}` : `Shot clock off — Table ${no}`);
     const shot = document.getElementById("shotBtn");
-    if (shot) shot.onclick = () => {
-      if (tp.tournamentOn && !tp.tableOn) { toast("Palms Clock is on for the whole tournament — the floor turns it off"); return; }
-      const on = !tp.tableOn;
-      if (!on && running && !confirm("A player's time is running. Turn the shot clock off at this table?")) return;
-      tempoAction({ action: "tempo-table", eventId: at.t.id, table: no, on }, on ? `Shot clock on — Table ${no}` : `Shot clock off — Table ${no}`);
-    };
+    if (shot) shot.onclick = () => { state.peek = false; if (tp.enabled) render(); else table(true); };
+    const off = document.getElementById("clkOff");
+    if (off) off.onclick = () => { state.peek = false; table(false); };
     const sw = document.getElementById("tempoSwitch");
     if (sw) sw.onclick = () => {
       const on = !tp.tournamentOn;
       if (!on && !confirm("Turn Palms Clock off for this tournament?")) return;
       tempoAction({ action: "tempo-enable", eventId: at.t.id, on }, on ? "Palms Clock on" : "Palms Clock off");
     };
-    paintClock();
   }
   if (state.edit) bindEdit(at);
 }
@@ -1022,42 +1055,15 @@ function seatRing(count, seatOf) {
     // the seats stay on the screen: a narrower ring where they take more width
     const x = 50 + (innerWidth <= 640 ? 34 : 42) * Math.cos(a);
     const y = 50 + 44 * Math.sin(a);
-    const { html, empty, tap, onclock, checked } = seatOf(s);
-    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${onclock ? "onclock" : ""} ${checked ? "checked" : ""} ${x > 50.5 ? "inL" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
+    const { html, empty, tap, checked } = seatOf(s);
+    out.push(`<div class="seat ${empty ? "empty" : ""} ${tap ? "tap" : ""} ${checked ? "checked" : ""} ${x > 50.5 ? "inL" : ""}" data-seat="${s}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%">${html}</div>`);
   }
   return out.join("");
 }
 
-function renderPickTable() {
-  $app.innerHTML = `
-    <div class="login">
-      <img src="../floor/logo.png" alt="Palms Poker" />
-      <h2>Which <span>table</span>?</h2>
-      <p>Choose the table this tablet is at. It will show only that table.</p>
-      ${tableInput("tbl")}
-      <button class="btn main" id="go">Open the table</button>
-      <button class="linkBtn" id="out">Sign out</button>
-      <div class="err">${esc(state.err)}</div>
-    </div>`;
-  const go = document.getElementById("go");
-  const inp = document.getElementById("tbl");
-  inp.focus();
-  inp.addEventListener("keydown", (e) => e.key === "Enter" && go.click());
-  go.onclick = async () => {
-    const t = readTable("tbl");
-    if (!t) { state.err = "Choose the table."; return render(); }
-    go.disabled = true;
-    try { await claimTable(t); }
-    catch (e) { state.err = e.message; return render(); }
-    state.err = ""; setTable(t);
-    try { await loadTempo(); } catch {}
-    render();
-  };
-  document.getElementById("out").onclick = () => { if (state.tableToken) return leaveTable(); state.err = ""; setTable(null); sb.auth.signOut(); };
-}
-
 function render() {
   renderScreen();
+  drawClk();
   syncGate();
 }
 function renderScreen() {
@@ -1068,8 +1074,8 @@ function renderScreen() {
     return;
   }
   if (state.mustChange) return renderFirstPassword();
-  // only the tablet's own table — never the room
-  if (!state.lockTable) return renderPickTable();
+  if (state.wait) return renderWait();
+  if (state.picking || !state.lockTable) return renderTables();
   state.open = state.lockTable;
   renderTable(state.open);
 }
@@ -1098,19 +1104,18 @@ async function start(session) {
       try { await claimTable(state.lockTable); }
       catch (e) {
         if (!e.taken) throw e;
-        // another dealer is at that table: a fresh sign-in is turned back, a tablet already in asks for its table again
-        if (state.tableToken) { state.fresh = false; return leaveTable(e.message); }
-        state.err = e.message; setTable(null);
-        if (state.fresh) { state.fresh = false; await sb.auth.signOut(); return; }
+        // on another tablet: it opens here by itself if that one is off
+        waitFor(state.lockTable, e.freeIn);
       }
     }
-    if (state.allowed) { try { await load(); } catch {} if (state.lockTable) { state.open = state.lockTable; try { await loadTempo(); } catch {} } }
+    if (state.allowed && !state.lockTable) { state.held = null; loadHeld().then(render).catch(() => {}); }
+    if (state.allowed) { try { await load(); } catch {} if (state.lockTable && !state.wait) { beat(); state.open = state.lockTable; try { await loadTempo(); } catch {} } }
   } catch (e) {
     // a table token that no longer works (the password was changed): sign in again
     if (state.tableToken && /not signed in/i.test(e.message)) return leaveTable("Please sign in again.");
     state.err = e.message;
   }
-  if (state.fresh && state.allowed) { state.fresh = false; await playIntro(state.tableToken ? `Welcome to Table ${state.lockTable}` : `Welcome ${state.name}${state.lockTable ? ` · Table ${state.lockTable}` : ""}`); }
+  if (state.fresh && state.allowed && !state.wait) { state.fresh = false; await playIntro(state.tableToken ? `Welcome to Table ${state.lockTable}` : `Welcome ${state.name}${state.lockTable ? ` · Table ${state.lockTable}` : ""}`); }
   render();
 }
 sb.auth.onAuthStateChange((_e, session) => {
@@ -1127,41 +1132,44 @@ let loading = false;
 setInterval(async () => {
   if (!state.allowed || state.edit || document.hidden || loading) return;
   loading = true;
-  try { await load(); applyHold(); if (!touching) render(); } catch {} finally { loading = false; }
+  // under the big countdown nothing is drawn
+  try { await load(); applyHold(); if (!touching && !covered()) render(); } catch {} finally { loading = false; }
 }, 5000);
 let touching = false;
 document.addEventListener("pointerdown", () => { touching = true; }, true);
 const lift = () => setTimeout(() => { touching = false; }, 60);
 document.addEventListener("pointerup", lift, true);
 document.addEventListener("pointercancel", lift, true);
-setInterval(() => { if (!touching && state.allowed && state.open != null && !state.edit && !state.dealerMenu) render(); }, 1000);
+const covered = () => ["base", "bank"].includes(clkMode());
+// (the blurred table is drawn with the fresh seats only, every 5 s)
+setInterval(() => { if (!touching && state.allowed && state.open != null && !state.edit && !state.picking && !state.wait && !covered() && clkMode() !== "pick") render(); }, 1000);
 // The shot clock is run from this tablet (its taps show at once and the answer
 // brings the exact figures), so the re-read only picks up the banks and the
 // floor's switch: every 5 s while a player is on the clock, else every 15 s
 // (16.12: the tablets' polling stalled the server).
 setInterval(async () => {
   if (!state.allowed || state.open == null || state.edit || document.hidden) return;
-  const live = ["running", "paused"].includes(state.tempo?.clock?.state);
+  const live = !!bankNow();
   if (state.tempoAt && Date.now() - state.tempoAt < (live ? 5000 : 15000)) return;
   state.tempoAt = Date.now();
-  try { await loadTempo(); } catch {}
+  try { const on = clkMode(); await loadTempo(); if (clkMode() !== on && !touching) render(); } catch {}
 }, 1000);
 
 // A new version of this page loads by itself (16.12: no walking round the
 // tablets): every 3 min the page is read again, and when its BUILD differs the
 // tablet reloads — not while a stack is typed or a player is on the clock.
-const BUILD = "2026-12-16c";
+const BUILD = "2026-12-28a";
 setInterval(async () => {
   if (document.hidden) return;
   try {
     const html = await (await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" })).text();
     const b = (/const BUILD = "([^"]+)"/.exec(html) || [])[1];
     if (!b || b === BUILD) return;
-    if (state.edit || ["running", "paused"].includes(state.tempo?.clock?.state)) return;
+    if (state.edit || base || bankNow() || state.moving) return;
     location.reload();
   } catch {}
 }, 180000);
-setInterval(paintClock, 200);
+setInterval(drawClk, 100);
 </script>
 </body>
 </html>
