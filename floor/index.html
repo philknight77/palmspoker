@@ -645,7 +645,6 @@
   .sched.rota td.hour { box-shadow: -2px 0 0 rgba(233,199,118,.22); }
   .rc.bad { background: #57201f; color: #ffc9c4; border-color: var(--danger); }
   .rc.past, .sched thead th.past { opacity: .45; }
-  .sched .tot.miss th, .sched .tot.miss td { color: var(--danger); font-size: 12px; white-space: normal; }
   .rstat { color: var(--sec); font-size: 13px; }
   .rstat.wait { color: #ff9a5c; }
   .rstat.ok { color: #3df0ae; }
@@ -3484,7 +3483,7 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
   return cells;
 }
 // one box that whoever dealt too much (hi) can give to whoever rested too much (lo); null = nobody is two turns apart, or there is no such box
-function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER) {
+function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER, pair) {
   const st = rotaShare(cols, cells, dealers, cols.length, skip, idle), over = (d) => st.get(d.id).over, at = (d, i) => cells.get(`${d.id}|${i}`);
   const list = [...dealers].sort((a, b) => over(b) - over(a));
   const run = (d, i) => { let t = cols[i].z - cols[i].a; for (const s of [-1, 1]) for (let j = i + s; j >= 0 && j < cols.length && busy(at(d, j)); j += s) t += cols[j].z - cols[j].a; return t; };
@@ -3502,6 +3501,7 @@ function evenSwap(cols, cells, dealers, from, end, can, skip, idle = NEVER) {
   };
   for (const loose of [false, true]) for (const most of [LONG_RUN, LONG_RUN + HOUR / 2]) for (const hi of list) for (const lo of [...list].reverse()) {
     if (over(hi) - over(lo) <= 0) break;
+    if (pair && !pair(hi, lo)) continue;
     for (let i = Math.max(0, from); i < end; i++) {
       const c = cols[i], t = at(hi, i);
       if (over(hi) - over(lo) < 2 * (c.z - c.a) - 1000 || skip?.(i)) continue;
@@ -4026,10 +4026,12 @@ function rotaTips(r, dealers, tables, shut) {
   const half = (i) => ahead(i) && tables.some((t) => (!idle(t, r.cols[i]) || idle.send?.has(t)) && !dealers.some((d) => at(d, i) === t)) && dealers.some((d) => d.from <= r.cols[i].a && d.to >= r.cols[i].z && at(d, i) == null);
   const live = dealers.filter((d) => !d.away && (r.day > rotaToday() || (r.day === rotaToday() && d.to > now))), st = rotaShare(r.cols, r.cells, dealers, r.cols.length, half, idle), over = (d) => st.get(d.id).over, turn = r.every * 60000;
   // the next change is written and gives the one who is over a break: it is being evened out already
-  const list = live.filter((d) => st.get(d.id).all + st.get(d.id).rest > 0).sort((a, b) => over(b) - over(a)), hi = list[0], lo = list[list.length - 1];
+  // only people who started at the same hour are compared: who came earlier has dealt more anyway (Leo, 28.12). A guest's start is not known
+  const list = live.filter((d) => (d.h != null || d.came) && st.get(d.id).all + st.get(d.id).rest > 0).sort((a, b) => over(b) - over(a)), same = (a, b) => a.from === b.from;
+  const [hi, lo] = list.map((d) => [d, list.findLast((o) => same(o, d))]).sort((a, b) => over(b[0]) - over(b[1]) - over(a[0]) + over(a[1]))[0] || [];
   // (with a closed table the tables are shared again anyway)
   if (hi && !adv.length && !shut.length && over(hi) - over(lo) >= 2 * turn - 1000) {
-    const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half, idle), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
+    const x = nx < 0 ? null : evenSwap(r.cols, r.cells, live, nx, r.cols.length, (d, t) => tables.includes(t) && can(d, t), half, idle, (a, b) => list.includes(a) && list.includes(b) && same(a, b)), say = (d) => `<b>${esc(d.name)}</b> (${durText(st.get(d.id).all)} at the tables, ${durText(st.get(d.id).rest)} on break)`;
     const done = nx >= 0 && at(hi, nx) === "B" && dealers.some((d) => typeof at(d, nx) === "number");
     if (x || !done) tips.push({ html: `${say(x?.hi || hi)} deals more than ${say(x?.lo || lo)}.${x ? ` ${esc(x.lo.name)} can take T${x.t} at ${hm(r.cols[x.i].a)} instead.` : nx >= 0 && !r.filled ? " Fill the rota evens it out from the next change." : ""}`, btn: x ? "Change" : "", run: () => { keepRota(r, `T${x.t} to ${x.lo.name}`); r.cells.set(`${x.hi.id}|${x.i}`, "B"); r.cells.set(`${x.lo.id}|${x.i}`, x.t); r.sent = null; saveDraft(r); renderRota(); } });
   }
@@ -4082,9 +4084,6 @@ function renderRota() {
   // closed meanwhile (or never opened), and still written for the next changes
   const shut = r.day !== rotaToday() ? [] : [...new Set([...r.cells].filter(([k, t]) => typeof t === "number" && !tables.includes(t) && !r.off.has(t) && r.cols[Number(k.split("|")[1])].a > now).map(([, t]) => t))].sort((a, b) => a - b);
   const idle = idleOf(r);
-  // only where the rota is written: an empty hour is not a mistake
-  const written = r.cols.map((c, i) => dealers.some((d) => typeof r.cells.get(`${d.id}|${i}`) === "number"));
-  const uncovered = r.cols.map((c, i) => !written[i] ? [] : tables.filter((t) => (!idle(t, c) || idle.send?.has(t)) && !dealers.some((d) => !(d.away && c.z > now) && r.cells.get(`${d.id}|${i}`) === t)));
   const tips = r.people ? rotaTips(r, dealers, tables, shut) : [], sum = rotaShare(r.cols, r.cells, dealers, r.cols.length, null, idle);
   const push = r.people ? pushTip(r) : null, top = r.people ? topTip(r) : null, turn = push?.moves && !push.soon ? r.cols[push.i] : { a: r.from, z: r.to }; r.pushed = pushKey(r);
   const load = (d) => { const x = sum.get(d.id); return x.all + x.rest + x.wait ? `<em>${durText(x.all)} at the tables · ${durText(x.rest)} break${x.wait ? ` · ${durText(x.wait)} at an empty table` : ""}</em>` : ""; };
@@ -4118,7 +4117,6 @@ function renderRota() {
       ${dealers.length && r.cols.length ? `<div class="schedScroll"><table class="sched rota">
         <thead><tr><th></th>${r.cols.map((c) => `<th class="${c.z <= now ? "past" : c.a <= now ? "today" : ""} ${(c.a / 60000) % 60 === 0 ? "hour" : ""}" data-col="${c.a}"><button class="dayBtn" data-hour="${c.a}" title="Show who deals at ${hm(c.a)}">${hm(c.a)}</button></th>`).join("")}${dealers.some((d) => endCol(r, d)) ? `<th class="hour endHead">${hm(rotaEnd(r.day))}</th>` : ""}</tr></thead>
         <tbody>${dealers.map((d, n) => `<tr class="${n % 2 ? "bandB" : "bandA"}" data-row="${d.id}"><th><div class="rname ${!d.away && r.day === rotaToday() && d.from > now ? "later" : ""}"><span>${phoneDot(d)}${r.came && !d.away ? `<button class="pname2" data-who="${d.id}" title="Tap: came earlier, late, left early or stayed">${esc(d.name)}</button>` : esc(d.name)}<small class="${d.away ? "gone" : ""}">${d.away ? esc(d.away) : d.h == null ? (d.guest ? "guest" : "added") : d.h + ":00" + (d.ot ? ` +${d.ot} h` : "")}</small>${whoNote(r, d)}${load(d)}</span></div></th>${r.cols.map((c, i) => { const t = r.cells.get(`${d.id}|${i}`), lock = t == null && c.a < d.from, last = i === endBox(r, d), after = afterEnd(r, d, i); if (lock) return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc lock" disabled title="${d.away ? "not coming" : `starts at ${hm(d.from)}`}"></button></td>`; return `<td class="${(c.a / 60000) % 60 === 0 ? "hour" : ""}"><button class="rc ${t == null && (c.a < d.from || c.z > d.to) ? "out" : ""} ${last && t == null ? "end" : ""} ${t === "B" ? "brk" : isNote(t) ? "note" : t ? "at" : ""} ${bad.has(`${d.id}|${i}`) ? "bad" : typeof t === "number" && c.z > now && !can(d, t) ? "cannot" : ""} ${c.z <= now ? "past" : ""}" data-rc="${d.id}|${i}" title="${hm(c.a)}–${hm(c.z)}${isNote(t) ? ` · ${esc(t)}` : ""}${t == null && (c.a < d.from || c.z > d.to) ? (after ? `${last ? " · the shift ends" : " · after the shift"}: tap for overtime or to give hours back` : " · not on shift") : ""}${typeof t === "number" ? ` · ${esc(gameIn(r, t))}${can(d, t) ? "" : ", does not deal it"}` : ""}${first.has(`${d.id}|${i}`) ? " · the table opens: to the dealer coordinator (DC) first" : ""}">${t === "B" ? "break" : isNote(t) ? `<span>${esc(t)}</span>` : t ? `T${t}` : last ? "END" : ""}${last && t != null ? `<i class="endTag">END</i>` : ""}${first.has(`${d.id}|${i}`) ? `<i class="dcTag">DC</i>` : ""}</button></td>`; }).join("")}${endCol(r, d) ? `<td class="hour"><button class="rc end" data-endof="${d.id}" title="The shift ends at ${hm(d.to)}: tap for overtime or to give hours back">END${d.to > rotaEnd(r.day) ? ` ${hm(d.to)}` : ""}</button></td>` : ""}</tr>`).join("")}</tbody>
-        ${uncovered.some((x) => x.length) ? `<tbody><tr class="tot miss"><th>No dealer at</th>${uncovered.map((x) => `<td>${x.map((t) => "T" + t).join(" ")}</td>`).join("")}</tr></tbody>` : ""}
       </table></div>${bad.size ? `<div class="err" style="margin-top:10px">Two dealers are at the same table at the same time (red). Change one of them to confirm.</div>` : ""}` : ""}
       <div class="row addRow">${free.length ? `<select id="qAdd"><option value="">+ add a dealer who is off…</option>${free.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select>` : ""}
         <form id="qGuest"><input id="qGuestName" list="qGuests" maxlength="60" autocomplete="off" placeholder="Not on the list? Write the name" /><datalist id="qGuests">${r.people.filter((p) => p.guest && !dealers.some((d) => d.id === p.id)).map((p) => `<option value="${esc(p.name)}"></option>`).join("")}</datalist><button class="btn">Add</button></form></div>
