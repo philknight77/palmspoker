@@ -3528,6 +3528,39 @@ function pushLoop(was, to, empty) {
   return null;
 }
 // Who deals where in each stretch. can(d, t) = knows the game of the table; fix = who goes where in the first stretch.
+// The pushes of one change: a row = who comes from the break, the dealer he relieves and goes on to the next table, and so on until
+// somebody goes on break. [[p, p, …], …]
+function pushRows(was, to, empty) {
+  const sits = new Map([...was].map(([p, t]) => [t, p])), goes = new Set(), out = [], moves = (p) => typeof to(p) === "number" && to(p) !== was.get(p);
+  for (const p of to.keys()) if (moves(p)) goes.add(to(p));
+  for (const p0 of to.keys()) {
+    const t0 = was.get(p0); if (!moves(p0) || (t0 != null && !empty(t0) && goes.has(t0))) continue;
+    const row = [p0]; for (let p = sits.get(to(p0)); p && moves(p) && !empty(was.get(p)) && row.length <= was.size; p = sits.get(to(p))) row.push(p);
+    out.push(row);
+  }
+  return out;
+}
+// Several come from a break: the pushes are shared out evenly between them (Leo, 29.12: not one straight to a table and its dealer on
+// break, and the other through 4 tables). Two people of different rows change tables, which also changes the rest of their rows;
+// who works and who rests stays. keep = people whose table is fixed
+const EVEN = 2;
+function evenPush(cols, cells, dealers, i, tables, can, idle, keep = () => false) {
+  const st = rotaShare(cols, cells, dealers, i, null, idle), len = cols[i].z - cols[i].a, none = (t) => idle(t, cols[i]), was = satBefore(cols, cells, dealers, i), by = new Map(dealers.map((d) => [d.id, d]));
+  const to = Object.assign((p) => cells.get(`${p}|${i}`), { keys: () => by.keys() }), mine = new Map(dealers.map((d) => [d.id, tables.filter((t) => can(d, t) && !none(t))]));
+  const likes = (p, t) => { const x = st.get(p); return !can(by.get(p), t) || cells.get(`${p}|${i + 1}`) === t ? 1e6 : TOUR * tourOf(x, t, mine.get(p)) + (x.last === t ? 1e3 : x.prev === t ? 30 : 0); };
+  for (let n = 0; n < 60; n++) {
+    const rows = pushRows(was, to, none); let best = null, min = -0.001;
+    for (let a = 0; a < rows.length; a++) for (let b = a + 1; b < rows.length; b++) for (let k = 0; k < rows[a].length; k++) for (let l = 0; l < rows[b].length; l++) {
+      const p = rows[a][k], q = rows[b][l], t = to(p), u = to(q); if (keep(p) || keep(q) || none(t) || none(u)) continue;
+      const A = rows[a].length, B = rows[b].length, A1 = k + B - l, B1 = l + A - k, sum = EVEN * (A1 * A1 + B1 * B1 - A * A - B * B) + likes(p, u) + likes(q, t) - likes(p, t) - likes(q, u);
+      if (sum < min) { min = sum; best = [p, u, q, t]; }
+    }
+    if (!best) return;
+    const [p, u, q, t] = best; cells.set(`${p}|${i}`, u); cells.set(`${q}|${i}`, t);
+    // the turn after this one is written already: no circle there
+    if (cols[i + 1] && pushLoop(satBefore(cols, cells, dealers, i + 1), (x) => cells.get(`${x}|${i + 1}`), (x) => idle(x, cols[i + 1]))) { cells.set(`${p}|${i}`, t); cells.set(`${q}|${i}`, u); return; }
+  }
+}
 function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = () => true, fix = null, idle = NEVER) {
   const st = rotaShare(cols, cells, dealers, from, null, idle), NO = 1e6;
   for (let i = from; i < end; i++) {
@@ -3565,10 +3598,15 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     for (const d of dealers) if (!kept(d)) cells.delete(`${d.id}|${i}`);
     for (const d of here) if (!kept(d)) cells.set(`${d.id}|${i}`, set.get(d.id) ?? "B");
     got.forEach((j, k) => { if (j >= 0 && j < free.length) cells.set(`${free[j].id}|${i}`, open[k]); });
+    // what is written after it will be written anew, except after the last one
+    if (i + 1 < end) for (const d of dealers) if (!isNote(cells.get(`${d.id}|${i + 1}`))) cells.delete(`${d.id}|${i + 1}`);
+    evenPush(cols, cells, dealers, i, tables, can, idle, (p) => set.has(p));
     shareStep(st, cols, i, dealers, cells, idle);
   }
+  const redo = new Set();
   // two turns or more between two people still: they change one box
-  for (let n = 0, x; n < 60 && (x = evenSwap(cols, cells, dealers, fix ? from + 1 : from, end, can, null, idle)); n++) { cells.set(`${x.hi.id}|${x.i}`, "B"); cells.set(`${x.lo.id}|${x.i}`, x.t); }
+  for (let n = 0, x; n < 60 && (x = evenSwap(cols, cells, dealers, fix ? from + 1 : from, end, can, null, idle)); n++) { cells.set(`${x.hi.id}|${x.i}`, "B"); cells.set(`${x.lo.id}|${x.i}`, x.t); redo.add(x.i); }
+  for (const i of [...redo].sort((a, b) => a - b)) evenPush(cols, cells, dealers, i, tables, can, idle, (p) => i === from && !!fix?.has(p));
   return cells;
 }
 // one box that whoever dealt too much (hi) can give to whoever rested too much (lo); null = nobody is two turns apart, or there is no such box
@@ -3904,27 +3942,32 @@ async function rotaTick() {
   if (r.seen !== Math.floor(Date.now() / 600000) || r.shown !== tablesShown(r) || (r.pushed || "") !== pushKey(r)) renderRota();
 }
 setInterval(rotaTick, 15000);
-// 20 or 30 minutes: the columns ahead are cut again, from a full hour; what was played stays.
-// A box keeps what was written for its hour.
+// 20 or 30 minutes: the columns ahead are cut again; what was played stays
 function setEvery(r, every) {
   if (r.every === every) return;
   keepRota(r, `every ${every} min`);
   const print = () => JSON.stringify([...r.cells]), st = r.stash;
   // straight back to the other length with nothing changed since: exactly as it was
-  if (st && st.every === every && st.after === print()) { Object.assign(r, { every, cols: st.cols, cells: st.cells, stash: null }); if (r.cells.size) saveDraft(r); return; }
-  const was0 = { every: r.every, cols: r.cols, cells: r.cells };
-  r.every = every;
-  const now = Date.now(), hour = (t) => (t - rotaAt(r.day, "07:00")) % HOUR === 0;
-  // nothing written yet: the whole day is cut anew
-  const k = r.cells.size ? r.cols.findIndex((c) => c.a >= now && hour(c.a)) : 0;
-  if (k >= 0) {
-    const old = r.cols, was = r.cells, cols = [...old.slice(0, k), ...clockCols(r.day, old[k].a, rotaEnd(r.day), every)], cells = new Map();
-    cols.forEach((c, i) => { const j = i < k ? i : old.findIndex((o) => o.a <= c.a && o.z > c.a); for (const p of r.people) { const v = was.get(`${p.id}|${j}`); if (v != null) cells.set(`${p.id}|${i}`, v); } });
-    r.cols = cols; r.cells = cells;
-    if (cells.size) { r.sent = null; saveDraft(r); }
-    r.stash = { ...was0, after: print() };
-    if (cells.size) toast("Same tables, new hours. Press Fill the rota to write the next change again.");
+  if (st && st.every === every && Date.now() < st.until && st.after === print()) { Object.assign(r, { every, cols: st.cols, cells: st.cells, stash: null }); if (r.cells.size) saveDraft(r); return; }
+  const was0 = { every: r.every, cols: r.cols, cells: r.cells }, now = Date.now(), old = r.cols, was = r.cells, hour = (t) => (t - rotaAt(r.day, "07:00")) % HOUR === 0;
+  r.every = every; let until = Infinity;
+  const on = r.day === rotaToday() && r.cells.size ? old.findIndex((c) => c.a <= now && c.z > now) : -1;
+  if (on >= 0) {
+    // today it counts from the very next change (Leo, 29.12: at 12:08 from 12:20, not from 1:00): the turn that is running ends there,
+    // but not before 20 minutes of it. What is written ahead keeps its order: the next turn stays the next one
+    const c0 = old[on], end = rotaEnd(r.day), b = clockCols(r.day, now, end, every).map((c) => c.z).find((t) => t > now && t - c0.a >= 20 * 60000) ?? end; until = b;
+    r.cols = [...old.slice(0, on), { a: c0.a, z: b }, ...clockCols(r.day, b, end, every)]; r.cells = new Map();
+    const by = new Map(rotaDealers(r).map((d) => [d.id, d]));
+    for (const [k, v] of was) { const [p, i] = k.split("|"), c = r.cols[i], d = by.get(p); if (c && (i <= on || (d && d.from <= c.a && d.to >= c.z))) r.cells.set(k, v); }
+  } else {
+    // nothing written yet, or another day: cut anew from the first full hour ahead
+    const k = r.cells.size ? old.findIndex((c) => c.a >= now && hour(c.a)) : 0; if (k < 0) return;
+    r.cols = [...old.slice(0, k), ...clockCols(r.day, old[k].a, rotaEnd(r.day), every)]; r.cells = new Map();
+    r.cols.forEach((c, i) => { const j = i < k ? i : old.findIndex((o) => o.a <= c.a && o.z > c.a); for (const p of r.people) { const v = was.get(`${p.id}|${j}`); if (v != null) r.cells.set(`${p.id}|${i}`, v); } });
   }
+  if (r.cells.size) { r.sent = null; saveDraft(r); }
+  r.stash = { ...was0, until, after: print() };
+  if (r.cells.size) toast(until < Infinity ? `Every ${every} minutes from ${hm(until)}` : "Same tables, new hours");
 }
 function planRota(r, fill) {
   rotaHours(r);
