@@ -126,6 +126,12 @@
   .swatch { width: 38px; height: 38px; border-radius: 12px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); font-weight: 800; font-size: 13px; }
   .liveRow b { display: block; font-size: 13px; }
   .liveRow span { color: var(--sec); font-size: 12px; }
+  .clockBtn { margin-left: auto; flex: none; border: 1px solid var(--border); background: transparent; color: var(--sec); border-radius: 999px; padding: 8px 12px; font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
+  .clockBtn:hover { color: var(--text); } .clockBtn.on { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+  .liveRow .clockOn { display: block; color: var(--gold); font-weight: 700; margin-top: 2px; }
+  .clockFig { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; background: var(--card2); border-radius: 14px; padding: 10px 6px; text-align: center; }
+  .clockFig small { display: block; color: var(--sec); font-size: 10.5px; white-space: nowrap; } .clockFig b { font-size: 17px; }
+  .clockTables { flex-wrap: wrap; } .clockTables .maxBtn { padding: 9px 14px; font-size: 13px; }
   .liveRow .num { margin-left: auto; font-weight: 800; font-size: 16px; }
   .empty { color: var(--muted); font-size: 13px; padding: 6px 2px; }
   .updated { color: var(--muted); font-size: 12px; margin-top: 16px; text-align: center; }
@@ -730,13 +736,24 @@ const rake = (t) => t.rake_pct != null ? `Rake ${t.rake_pct}%${t.rake_cap != nul
 const buyin = (t) => [t.min_buyin ? `Buy-in ${CUR}${t.min_buyin}${t.max_buyin ? `–${CUR}${t.max_buyin}` : "+"}` : "", rake(t)].filter(Boolean).join(" · ");
 
 async function loadTables() {
-  const [cash, tour] = await Promise.all([
+  const [cash, tour, soon, tempo] = await Promise.all([
     sb.from("cash_tables").select("*").eq("venue_id", state.venue).order("bb").order("table_no"),
     // tournaments in play right now: their seating comes from PokerLens (players[].t)
     sb.from("tournament_live").select("id, name, status, starts_at, venue_id, entries, players_left, players")
       .eq("venue_id", state.venue).in("status", ["running", "paused"]),
+    // the ones that start in the next hours: their clock is set before the first hand (28.12)
+    sb.from("tournament_live").select("id, name, status, starts_at, venue_id, entries").eq("venue_id", state.venue)
+      .not("status", "in", "(running,paused,closed)").gte("starts_at", new Date(Date.now() - 6 * 3600e3).toISOString())
+      .lte("starts_at", new Date(Date.now() + 14 * 3600e3).toISOString()).order("starts_at"),
+    sb.from("tempo_events").select("event_id, enabled, tables, turbo, rules"),
   ]);
   if (cash.error) throw cash.error;
+  if (tempo.data) state.tempo = new Map(tempo.data.filter((x) => x.enabled || x.tables?.length).map((x) => [x.event_id, x]));
+  if (soon.data) state.soon = soon.data.map((r) => {
+    let bar = ["#241a55", "#4a3a8a"];
+    try { bar = window.PalmsTheme.tourneyBar(r); } catch {}
+    return { id: r.id, name: r.name, starts: r.starts_at, entries: r.entries || 0, bar };
+  });
   state.tables = cash.data || [];
   state.tourneys = (tour.data || []).map((r) => {
     const byTable = new Map();
@@ -1200,11 +1217,14 @@ function renderPanel() {
           </div>
         </section>
         <section class="card">
-          <div class="cardHead"><h3>Tournaments</h3>${tourneys.length ? `<span>${tourPlayers} players · ${tourTables} tables</span>` : ""}</div>
+          <div class="cardHead tourCard"><h3>Tournaments</h3>${tourneys.length ? `<span>${tourPlayers} players · ${tourTables} tables</span>` : ""}</div>
           <div class="live">
             ${tourneys.length ? tourneys.map((t) => `<div class="liveRow"><span class="swatch tourSw" style="background:linear-gradient(135deg, ${t.bar[1]}, ${t.bar[0]})">${t.byTable.size}</span>
-                <div><b>${esc(shortName(t.name))}</b><span>${t.left} / ${t.entries} players · ${t.byTable.size} table${t.byTable.size === 1 ? "" : "s"}${t.status === "paused" ? " · paused" : ""}</span></div>
-                <span class="num">${t.left}</span></div>`).join("") : `<div class="empty">No tournament in play.</div>`}
+                <div><b>${esc(shortName(t.name))}</b><span>${t.left} / ${t.entries} players · ${t.byTable.size} table${t.byTable.size === 1 ? "" : "s"}${t.status === "paused" ? " · paused" : ""}</span>${clockTag(t.id)}</div>
+                ${clockBtn(t.id)}</div>`).join("") : `<div class="empty">No tournament in play.</div>`}
+            ${(state.soon || []).map((t) => `<div class="liveRow"><span class="swatch tourSw" style="font-size:11px;background:linear-gradient(135deg, ${t.bar[1]}, ${t.bar[0]})">${hhmm(t.starts)}</span>
+                <div><b>${esc(shortName(t.name))}</b><span>${t.entries ? `${t.entries} registered` : "not started yet"}</span>${clockTag(t.id)}</div>
+                ${clockBtn(t.id)}</div>`).join("")}
             ${tourneys.length || seated ? `<div class="roomTotal">In the room <b>${seated + tourPlayers}</b> <span>cash ${seated} · tournament ${tourPlayers}</span></div>` : ""}
           </div>
         </section>
@@ -1236,7 +1256,68 @@ function renderPanel() {
       render();
     };
   });
+  document.querySelectorAll("[data-clock]").forEach((b) => (b.onclick = () => openClock(b.dataset.clock)));
   if (state.modal) bindModal(gs);
+}
+
+// ── Palms Tempo (Leo, 28.12): which clock a tournament has, from here ──
+const CLOCKS = { festival: "Festival", turbo: "Festival Turbo", daily: "Daily" };
+const clockKind = (x) => (x.rules === "daily" ? "daily" : x.turbo ? "turbo" : "festival");
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" });
+const clockWhere = (x) => (x.enabled ? "all tables" : x.tables.length > 3 ? `${x.tables.length} tables` : `${x.tables.length === 1 ? "table" : "tables"} ${[...x.tables].sort((a, b) => a - b).join(", ")}`);
+const clockTag = (id) => { const x = state.tempo?.get(id); return x ? `<span class="clockOn">⏱ ${x.rules ? CLOCKS[clockKind(x)] + " · " : ""}${clockWhere(x)}</span>` : ""; };
+const clockBtn = (id) => `<button class="clockBtn ${state.tempo?.has(id) ? "on" : ""}" data-clock="${id}">⏱ Clock</button>`;
+async function openClock(id) {
+  const m = (state.modal = { clock: id }); render();
+  try {
+    const r = await floor("POST", { action: "tempo-show", eventId: id });
+    if (state.modal !== m) return;
+    m.now = r; m.kind = clockKind(r); m.tables = r.enabled || !r.tables.length ? null : [...r.tables];
+    render();
+  } catch (e) { if (state.modal === m) { state.modal = null; render(); } toast(e.message); }
+}
+const clockIsOn = (r) => r.enabled || r.tables.length > 0;
+const clockKey = (kind, tables) => `${kind}|${tables ? [...tables].sort((a, b) => a - b).join(",") : "all"}`;
+function clockHtml(m) {
+  const t = (state.tourneys || []).find((x) => x.id === m.clock), s = (state.soon || []).find((x) => x.id === m.clock), r = m.now;
+  const head = `<div class="overlay"><div class="modal"><div class="mhead"><div class="mtitle">⏱ Palms Tempo ${r && clockIsOn(r) ? `<span class="openTag">ON</span>` : ""}</div><button class="mclose" title="Close">×</button></div>
+    <div class="mgame">${esc((t || s)?.name || "")}</div>`;
+  if (!r) return `${head}<div class="hint">Loading…</div></div></div>`;
+  const on = clockIsOn(r), k = r.kinds[m.kind];
+  const changed = clockKey(m.kind, m.tables) !== clockKey(clockKind(r), r.enabled || !r.tables.length ? null : r.tables);
+  const nos = [...new Set([...(t ? t.byTable.keys() : []), ...r.tables, ...(m.tables || [])])].sort((a, b) => a - b);
+  const note = !on ? (r.level ? `Level ${r.level} is running: ${r.given ? "players with seconds from before keep them, the others start from" : "everybody seated now starts from"} ${k.bank[Math.min(6, r.level)]} seconds.` : "Every player gets the seconds of the level they sit down in.")
+    : m.kind !== clockKind(r) ? (r.level ? "The new rules are for the players who sit down from now on. The seconds already given stay." : "The tournament has not started: everybody seated gets the new seconds.") : "";
+  return `${head}
+    <div class="mlabel">Rules</div>
+    <div class="games">${Object.entries(CLOCKS).map(([key, name]) => `<button class="gameBtn ${key === m.kind ? "on" : ""}" data-kind="${key}"><span>${name}<small>${r.kinds[key].bank[0]} → ${r.kinds[key].bank[6]} s</small></span></button>`).join("")}</div>
+    <div class="clockFig">${["Pre-start", "L1", "L2", "L3", "L4", "L5", "L6+"].map((n, i) => `<div><small>${n}</small><b>${k.bank[i]}</b></div>`).join("")}</div>
+    <div class="hint">+${k.registration} s for everybody when registration closes, +${k.final} s at the final table</div>
+    <div class="mlabel">Where</div>
+    <div class="row clockTables"><button class="maxBtn ${m.tables ? "" : "on"}" data-ct="all">All tables</button>${nos.map((n) => `<button class="maxBtn ${m.tables?.includes(n) ? "on" : ""}" data-ct="${n}">T${n}</button>`).join("")}</div>
+    ${note ? `<div class="hint">${note}</div>` : ""}
+    ${on ? `<button class="btn gold wide" id="ckSave" ${changed && (!m.tables || m.tables.length) ? "" : "disabled"}>Save the change</button>
+      ${m.stop ? `<div class="row" style="justify-content:center"><span>Stop the clock at every table?</span><button class="btn danger" id="ckStopYes">Yes, stop it</button><button class="btn" id="ckStopNo">No</button></div>` : `<button class="btn danger wide" id="ckStop">■ Stop the clock</button>`}`
+      : `<button class="btn gold wide" id="ckSave" ${m.tables && !m.tables.length ? "disabled" : ""}>▶ Start the clock</button>`}
+  </div></div>`;
+}
+function bindClock(m, M) {
+  if (!m.now) return;
+  M.querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { m.kind = b.dataset.kind; render(); }));
+  M.querySelectorAll("[data-ct]").forEach((b) => (b.onclick = () => {
+    const n = Number(b.dataset.ct);
+    if (b.dataset.ct === "all") m.tables = null;
+    else if (!m.tables) m.tables = [n];
+    else if (m.tables.includes(n)) { m.tables = m.tables.filter((x) => x !== n); if (!m.tables.length) m.tables = null; }
+    else m.tables.push(n);
+    render();
+  }));
+  const send = (body, msg) => { state.modal = null; act(() => floor("POST", { action: "tempo-set", eventId: m.clock, ...body }), msg); };
+  const on = (id, f) => { const b = document.getElementById(id); if (b) b.onclick = f; };
+  on("ckSave", () => send({ on: true, rules: m.kind === "daily" ? "daily" : "festival", turbo: m.kind === "turbo", tables: m.tables }, clockIsOn(m.now) ? "Clock changed" : `Clock started: ${CLOCKS[m.kind]}`));
+  on("ckStop", () => { m.stop = true; render(); });
+  on("ckStopNo", () => { m.stop = false; render(); });
+  on("ckStopYes", () => send({ on: false }, "Clock stopped"));
 }
 
 // Limits: every game the room offers, add or remove one
@@ -1293,6 +1374,7 @@ function gameChips(gs, selectedKey, all) {
 
 function modalHtml(gs) {
   const m = state.modal;
+  if (m.clock) return clockHtml(m);
   if (m.tour) {
     const tr = tourneyAt(m.no);
     if (!tr) { state.modal = null; return ""; }
@@ -1301,6 +1383,7 @@ function modalHtml(gs) {
       <div class="mgame">${esc(tr.t.name)}</div>
       <div class="hint">${tr.count} player${tr.count === 1 ? "" : "s"} at this table · ${tr.t.left} / ${tr.t.entries} in the tournament</div>
       <div class="hint">The tournament's tables come from the tournament clock (kHold'em / PokerLens) — they free up by themselves when the table breaks.</div>
+      <button class="btn gold wide" id="mClock">⏱ Clock${state.tempo?.has(tr.t.id) ? ` · ${clockWhere(state.tempo.get(tr.t.id))}` : ""}</button>
     </div></div>`;
   }
   const t = runningAt(m.no);
@@ -1390,7 +1473,8 @@ function bindModal(gs) {
   const shut = () => { state.modal = null; render(); };
   one(".mclose").onclick = shut;
   document.querySelector(".overlay").onclick = (e) => e.target.classList.contains("overlay") && shut();
-  if (m.tour) return;
+  if (m.clock) return bindClock(m, M);
+  if (m.tour) { one("#mClock").onclick = () => openClock(tourneyAt(m.no).t.id); return; }
   const t = runningAt(m.no);
   all(".gameBtn").forEach((b) => (b.onclick = () => {
     m.key = b.dataset.key;
