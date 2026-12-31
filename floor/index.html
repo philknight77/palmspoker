@@ -661,6 +661,14 @@
   .put span { color: var(--sec); font-size: 12px; min-width: 0; }
   .put em { display: block; font-style: normal; color: #ff9a5c; }
   .put:hover, .put.on { border-color: var(--gold); }
+  /* Stats → Grinders */
+  .grQ { margin-left: auto; min-width: 0; width: 280px; }
+  .gsum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .gsum div { background: var(--card2); border-radius: 14px; padding: 10px 14px; } .gsum span, .gsum em { display: block; color: var(--sec); font-size: 12px; font-style: normal; } .gsum b { font: 400 24px Jost, Inter, sans-serif; color: var(--gold); }
+  .grow { display: grid; grid-template-columns: minmax(0, 1fr) 80px 64px 72px 130px; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .grow > :nth-child(n+3) { text-align: right; } .grow.gh { color: var(--sec); font-size: 12px; font-weight: 700; }
+  .grow .gname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .grow .gcard, .grow .gnext { color: var(--sec); font-size: 13px; }
+  .grow .gent.e0 { color: #a4e800; } .grow .gent.e50, .grow .gent.e100 { color: var(--gold); }
   @media (max-width: 700px) {
     .nav { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; }
     .nav::-webkit-scrollbar { display: none; }
@@ -668,6 +676,9 @@
     .sched tr > th:first-child, .sched:not(.rota) tr > th:first-child { min-width: 128px; max-width: 128px; white-space: normal; font-size: 12px; line-height: 1.2; padding-right: 6px; }
     .rname { flex-wrap: wrap; }
     .statsHead .rstat { margin-left: 0 !important; }
+    .grQ { margin-left: 0; width: 100%; } .gsum { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grow { grid-template-columns: minmax(0, 1fr) 56px 48px 56px; gap: 8px; } .grow .gnext { display: none; }
+    .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .seg button { flex: none; }
   }
 </style>
 </head>
@@ -1690,7 +1701,7 @@ function calendar(s, perDay) {
 }
 
 // Rake | Room by hour: the two pages of Stats
-const statsTabs = (mode) => `<div class="seg"><button class="${mode === "rake" ? "on" : ""}" data-smode="rake">Rake</button><button class="${mode === "room" ? "on" : ""}" data-smode="room">Room by hour</button></div>`;
+const statsTabs = (mode) => `<div class="seg"><button class="${mode === "rake" ? "on" : ""}" data-smode="rake">Rake</button><button class="${mode === "room" ? "on" : ""}" data-smode="room">Room by hour</button>${grindLive() ? `<button class="${mode === "grind" ? "on" : ""}" data-smode="grind">Grinders</button>` : ""}</div>`;
 function bindStatsTabs() {
   document.querySelectorAll("[data-smode]").forEach((b) => (b.onclick = () => { statsOf().mode = b.dataset.smode; roomOf().day = null; reloadStats(); }));
 }
@@ -1882,6 +1893,7 @@ async function openRoomDay(day) {
 function renderStats() {
   const s = statsOf();
   if (s.mode === "room") return renderRoom();
+  if (s.mode === "grind") return renderGrind();
   const d = s.data;
   const owner = !!d?.owner;
   const cash = owner ? d.cash || [] : [];
@@ -1995,6 +2007,13 @@ function renderStats() {
   if (state.rake) bindRakeModal();
 }
 async function reloadStats() {
+  if (statsOf().mode === "grind" && !grindLive()) statsOf().mode = "rake";
+  if (statsOf().mode === "grind") {
+    renderGrind();
+    await loadGrind();
+    if (state.view === "stats" && statsOf().mode === "grind") renderGrind();
+    return;
+  }
   if (statsOf().mode === "room") {
     renderRoom();
     await loadRoom();
@@ -2865,11 +2884,56 @@ function roomReport() {
   if (!rows.length) throw new Error("nothing is recorded in this month");
   return { title: "Tables and dealers", sub: periodLabel("month", r.anchor), file: `Palms room ${ymd(f).slice(0, 7)}`, sheets: [{ name: "Days", cols: [{ t: "Day", w: 19, ...y }, { t: "Most tables", w: 13 }, { t: "At", w: 9 }, { t: "Cash", w: 9 }, { t: "Tournament", w: 13 }, { t: "Dealers", w: 10 }], rows, notes: ["The most tables open at once that day. 4 dealers for every 3 tables."] }] };
 }
+// ── Stats → Grinders (Leo, 31.12): how many different daily tournaments each player has played from
+// 2 to 31 January, and the entry they pay on 1 February. The desk finds a player by name or card ──
+const GRIND_UNTIL = "2027-02-28"; // the page goes by itself
+const grindLive = () => gamingDay() <= GRIND_UNTIL;
+const grindOf = () => (state.grind ||= { data: null, err: "", q: "" });
+const GRIND_STEPS = [[20, 0], [15, 50], [10, 100], [0, 150]];
+const grindEntry = (n) => GRIND_STEPS.find(([at]) => n >= at)[1];
+const grindPrice = (e) => (e ? money(e) : "FREE");
+const grindNext = (n) => { const s = GRIND_STEPS.filter(([at]) => at > n).at(-1); return s ? `${s[0] - n} more for ${grindPrice(s[1])}` : ""; };
+const grindName = (r) => r.name || "Name not known";
+const grindHit = (r, q) => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return w.every((x) => (/^\d+$/.test(x) ? r.card.startsWith(x.replace(/^0+(?=\d)/, "")) : grindName(r).toLowerCase().includes(x))); };
+async function loadGrind() {
+  const g = grindOf(); g.err = "";
+  try { g.data = await floor("POST", { action: "room-grinders", venueId: state.venue }); } catch (e) { g.err = e.message; }
+}
+function grindRows() {
+  const g = grindOf(), all = g.data.rows, list = all.filter((r) => grindHit(r, g.q));
+  // someone with a card who is not here has played none: the desk needs that answer too
+  if (!list.length) return `<div class="empty">${all.length ? `Nobody here by “${esc(g.q.trim())}”. Try the card number too. A player who is not in the list has no tournaments yet: entry ${money(150)}.` : "No tournaments played yet. The first ones are on 2 January."}</div>`;
+  return `<div class="grow gh"><span>Player</span><span>Card</span><span>Played</span><span>Entry</span><span></span></div>${list.map((r) => { const e = grindEntry(r.played); return `<div class="grow"><span class="gname">${esc(grindName(r))}</span><span class="gcard">${esc(r.card)}</span><b>${r.played}</b><b class="gent e${e}">${grindPrice(e)}</b><span class="gnext">${grindNext(r.played)}</span></div>`; }).join("")}`;
+}
+function renderGrind() {
+  const g = grindOf(), rows = g.data?.rows || [], n = (e) => rows.filter((r) => grindEntry(r.played) === e).length;
+  $app.innerHTML = `
+    ${topbar("stats")}
+    <div class="statsHead">${statsTabs("grind")}
+      <input id="grQ" class="grQ" type="search" placeholder="Name or card number" value="${esc(g.q)}" aria-label="Find a player" autocomplete="off" />
+    </div>
+    ${g.err ? `<div class="err">${esc(g.err)}</div>` : ""}
+    <section class="card"><div class="cardHead"><h3>Entry on 1 February</h3><span>different daily tournaments played, 2 – 31 January${g.data ? ` · ${g.data.events} counted so far` : ""}</span></div>
+      ${g.data ? `<div class="gsum">${GRIND_STEPS.map(([at, e]) => `<div><span>${at === 20 ? "20 or more" : at ? `${at} – ${at + 4}` : "under 10"} tournaments</span><b>${grindPrice(e)}</b><em>${n(e)} player${n(e) === 1 ? "" : "s"}</em></div>`).join("")}</div>
+      <div id="grList">${grindRows()}</div>` : g.err ? "" : `<div class="empty">Loading…</div>`}
+      <div class="hint" style="margin-top:12px">A tournament counts once, however many re-entries, and is added after its first player is out. Every re-entry on 1 February is ${money(150)}.</div>
+    </section>
+    ${rows.length ? exportBar("grind") : ""}`;
+  bindTopbar(); bindStatsTabs(); bindExport();
+  document.getElementById("grQ").oninput = (e) => { g.q = e.target.value; const el = document.getElementById("grList"); if (el) el.innerHTML = grindRows(); };
+}
+function grindReport() {
+  const g = grindOf(), y = { left: true }; if (!g.data) throw new Error("the page is still loading");
+  return { title: "Palms Poker Grinders", sub: `Entry on 1 February · ${g.data.events} tournaments counted`, file: `Palms Grinders ${gamingDay()}`, sheets: [{ name: "Players",
+    cols: [{ t: "Player", w: 34, ...y }, { t: "Card no.", w: 14 }, { t: "Played", w: 10 }, { t: "Entry 1 Feb", w: 14 }],
+    rows: g.data.rows.map((r) => [grindName(r), r.card, r.played, grindPrice(grindEntry(r.played))]),
+    notes: [`20 or more = FREE, 15 = ${money(50)}, 10 = ${money(100)}, everyone else ${money(150)}. Every re-entry ${money(150)}.`] }] };
+}
 // the bar at the bottom of a page: Export, then Excel or PDF
 const report = (label, make) => { let rep; const get = () => (rep = make()); return { label, xlsx: () => reportXlsx(get()), pdf: () => reportPdf(get()), name: () => rep.file }; };
 const EXPORTS = {
   month: { label: "the month", xlsx: () => monthXlsx(), pdf: () => monthPdf(), name: () => `Palms schedule ${monthDays()[0].slice(0, 7)}` },
-  rota: report("the rota", rotaReport), draws: report("the draws", drawsReport), rake: report("the rake", rakeReport), room: report("the tables by hour", roomReport),
+  rota: report("the rota", rotaReport), draws: report("the draws", drawsReport), rake: report("the rake", rakeReport), room: report("the tables by hour", roomReport), grind: report("the list", grindReport),
 };
 const exportHtml = (key) => `<div class="expRow">${state.expOpen === key ? `<span class="hint">Save ${EXPORTS[key].label} as</span><button class="btn" data-exp="xlsx">Excel table</button><button class="btn" data-exp="pdf">PDF</button><button class="mclose" id="expX" title="Close">×</button>` : `<button class="btn" id="expGo">Export</button>`}</div>`;
 const exportBar = (key) => `<div id="expBar" data-key="${key}">${exportHtml(key)}</div>`;
