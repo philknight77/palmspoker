@@ -3567,7 +3567,8 @@ function cheapest(cost) {
 // still: only when there is no other way. TOUR heavier than this would cost the equal work (tried on 260 nights)
 // (up to 40 minutes at one table there is no push yet: when they change every 20 a second turn there costs little)
 // REST: who comes from a break deals before anybody deals a second turn in a row (no double breaks, Leo, 28.12; 5 to 40 gave the same)
-const DBL = 20, REST = 10, TOUR = 2, STAY = 25, STAY40 = 4, BACK = 3, AT_ONE = 40 * 60000;
+// LONG: nobody deals past an hour in a row while somebody who has dealt less goes on break, whatever the whole evening says (Leo, 1.01)
+const LONG = 40, DBL = 20, REST = 10, TOUR = 2, STAY = 25, STAY40 = 4, BACK = 3, AT_ONE = 40 * 60000;
 function tourOf(x, t, mine) {
   const w = x.when.get(t), o = mine.filter((u) => u !== t); if (w == null || !o.length) return 0;
   return o.filter((u) => (x.when.get(u) ?? -1) < w).length / o.length;
@@ -3641,7 +3642,7 @@ function fillRota(cols, from, tables, dealers, cells, end = cols.length, can = (
     const low = Math.min(...here.map((d) => round(st.get(d.id))));
     // past 1:30 only to even out more than a turn and a half, past 2 hours only when there is nobody else
     // (changes every 20: with more people than pushes, whoever has rested longest comes first)
-    const tired = (x) => (x.over / len) * 10 + x.run / len - (x.off ? DBL * Math.min(round(x) - low, 5) : 0) - (2 * len <= AT_ONE + 1000 ? 2 * Math.max(0, x.off - 1) : 0) + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
+    const tired = (x) => (x.over / len) * 10 + x.run / len + (LONG * Math.max(0, x.run + len - HOUR)) / len - (x.off ? DBL * Math.min(round(x) - low, 5) : 0) - (2 * len <= AT_ONE + 1000 ? 2 * Math.max(0, x.off - 1) : 0) + (x.run + len > LONG_RUN + HOUR / 2 + 1000 ? 1000 + x.run / len : x.run + len > LONG_RUN + 1000 ? 15 : 0);
     // the next number after the last table, so that everybody goes round the same way
     const next = (x, t) => { const p = tables.indexOf(x.prev); return p < 0 ? 0 : ((tables.indexOf(t) - p - 1 + tables.length) % tables.length) / tables.length; };
     const mine = new Map(free.map((d) => [d.id, tables.filter((t) => can(d, t) && !none(t))]));
